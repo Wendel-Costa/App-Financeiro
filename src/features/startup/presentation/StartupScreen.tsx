@@ -1,63 +1,60 @@
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { AppText, BrandLogo } from '../../../shared/components';
 import { APP_INFO } from '../../../shared/constants/app-info';
+import { colors, dimensions, spacing } from '../../../theme';
 
 export default function StartupScreen() {
   return (
-    <View style={styles.container}>
+    <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
       <StatusBar style="dark" />
 
-      <View style={styles.logo}>
-        <Text style={styles.logoText}>$</Text>
+      <View style={styles.content}>
+        <BrandLogo />
+
+        <AppText variant="display" style={styles.title}>
+          {APP_INFO.name}
+        </AppText>
+
+        <AppText variant="body" tone="secondary" style={styles.subtitle}>
+          {APP_INFO.description}
+        </AppText>
+
+        <AppText variant="caption" tone="secondary" style={styles.version}>
+          Versão {APP_INFO.version}
+        </AppText>
       </View>
-
-      <Text style={styles.title}>{APP_INFO.name}</Text>
-
-      <Text style={styles.subtitle}>{APP_INFO.description}</Text>
-
-      <Text style={styles.version}>Versão {APP_INFO.version}</Text>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
-    backgroundColor: '#F6F8F5',
+    backgroundColor: colors.background,
+  },
+  container: {
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
+    padding: dimensions.screenPadding,
   },
-  logo: {
-    width: 104,
-    height: 104,
-    borderRadius: 28,
-    backgroundColor: '#D8EBDD',
+  content: {
+    width: '100%',
+    maxWidth: dimensions.contentMaxWidth,
     alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 24,
-  },
-  logoText: {
-    fontSize: 64,
-    fontWeight: '700',
-    color: '#347A53',
   },
   title: {
-    fontSize: 36,
-    fontWeight: '700',
-    color: '#26352D',
+    marginTop: spacing.xl,
     textAlign: 'center',
   },
   subtitle: {
-    fontSize: 16,
-    color: '#52635A',
+    marginTop: spacing.sm,
     textAlign: 'center',
-    marginTop: 8,
   },
   version: {
-    fontSize: 12,
-    color: '#52635A',
-    marginTop: 32,
+    marginTop: spacing.xxl,
+    textAlign: 'center',
   },
 });

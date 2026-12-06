@@ -6,10 +6,28 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "platforms": ["android"],
+    "icon": "./assets/icon.png",
     "android": {
       "package": "com.wendelcosta.financeiro",
-      "allowBackup": false
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "backgroundColor": "#D8EBDD",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      }
     },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#F6F8F5"
+        }
+      ]
+    ],
     "updates": {
       "enabled": false
     }

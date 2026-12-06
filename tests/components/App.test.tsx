@@ -16,10 +16,14 @@ describe('App', () => {
     expect(screen.getByText('Organização financeira pessoal')).toBeOnTheScreen();
   });
 
-  it('deve exibir o símbolo da identidade visual', async () => {
+  it('deve exibir o logotipo acessível do aplicativo', async () => {
     await render(<App />);
 
-    expect(screen.getByText('$')).toBeOnTheScreen();
+    expect(
+      screen.getByRole('image', {
+        name: 'Símbolo de cifrão do Financeiro',
+      }),
+    ).toBeOnTheScreen();
   });
 
   it('deve exibir a versão definida na configuração do Expo', async () => {
