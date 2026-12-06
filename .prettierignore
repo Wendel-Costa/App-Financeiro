@@ -1,0 +1,44 @@
+# Dependências
+node_modules/
+
+# Arquivos gerados
+.expo/
+.expo-shared/
+expo-env.d.ts
+dist/
+build/
+web-build/
+coverage/
+package-lock.json
+
+# Projetos nativos
+android/
+ios/
+
+# Recursos binários
+assets/
+*.apk
+*.aab
+
+# Git
+.git/
+
+# Dados financeiros
+private/
+backups/
+data/
+*.xlsx
+*.xls
+*.xlsm
+*.db
+*.sqlite
+*.sqlite3
+
+# Backups financeiros
+financeiro_backup_*.txt
+financeiro_migrado*.txt
+relatorio_migracao*.txt
+
+# Configurações locais
+.env
+.env.*

@@ -12,9 +12,7 @@ export default function App() {
 
       <Text style={styles.title}>Financeiro</Text>
 
-      <Text style={styles.subtitle}>
-        Organização financeira pessoal
-      </Text>
+      <Text style={styles.subtitle}>Organização financeira pessoal</Text>
 
       <Text style={styles.version}>Versão 0.1.0</Text>
     </View>

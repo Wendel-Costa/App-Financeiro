@@ -9,7 +9,16 @@
     "react-native": "0.88.1"
   },
   "devDependencies": {
+    "@testing-library/react-native": "14.1.0",
+    "@types/jest": "30.0.0",
     "@types/react": "~19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-expo": "~58.0.4",
+    "eslint-config-prettier": "10.1.9",
+    "jest": "~30.5.2",
+    "jest-expo": "~58.0.16",
+    "prettier": "3.10.2",
+    "test-renderer": "1.3.1",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -17,7 +26,14 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,cjs,mjs,json}\" --ignore-path .gitignore --ignore-path .prettierignore",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,cjs,mjs,json}\" --ignore-path .gitignore --ignore-path .prettierignore",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --coverage",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm test"
   },
   "private": true
 }
