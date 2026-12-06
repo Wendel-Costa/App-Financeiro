@@ -1,0 +1,19 @@
+{
+  "expo": {
+    "name": "Financeiro",
+    "slug": "financeiro",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": [
+      "android"
+    ],
+    "android": {
+      "package": "com.wendelcosta.financeiro",
+      "allowBackup": false
+    },
+    "updates": {
+      "enabled": false
+    }
+  }
+}
