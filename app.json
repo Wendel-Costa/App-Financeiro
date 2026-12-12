@@ -29,7 +29,8 @@
           "backgroundColor": "#F6F8F5"
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "expo-sqlite"
     ],
     "updates": {
       "enabled": false

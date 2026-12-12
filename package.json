@@ -11,6 +11,7 @@
     "expo-linking": "~58.0.17",
     "expo-router": "~58.1.0",
     "expo-splash-screen": "~58.0.15",
+    "expo-sqlite": "~58.0.19",
     "expo-status-bar": "~58.0.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -43,8 +44,9 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm test",
-    "lint": "eslint . --max-warnings 0"
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run test:database",
+    "lint": "eslint . --max-warnings 0",
+    "test:database": "node --experimental-strip-types --test scripts/test-database.mjs"
   },
   "private": true
 }

@@ -1,0 +1,161 @@
+export const DATABASE_NAME = 'financeiro.db';
+
+export type SqlValue = string | number | null;
+
+export interface DatabaseReader {
+  getFirstAsync<T>(sql: string, ...params: SqlValue[]): Promise<T | null>;
+  getAllAsync<T>(sql: string, ...params: SqlValue[]): Promise<T[]>;
+}
+
+export interface DatabaseConnection extends DatabaseReader {
+  execAsync(sql: string): Promise<void>;
+  runAsync(
+    sql: string,
+    ...params: SqlValue[]
+  ): Promise<{ changes: number; lastInsertRowId: number }>;
+  closeAsync(): Promise<void>;
+}
+
+export interface Migration {
+  readonly version: number;
+  readonly name: string;
+  readonly statements: readonly string[];
+}
+
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: 'initial_settings',
+    statements: [
+      `CREATE TABLE settings (
+        key TEXT PRIMARY KEY NOT NULL CHECK (length(key) > 0),
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+    ],
+  },
+];
+
+export const SCHEMA_VERSION = MIGRATIONS.length;
+
+type AppliedMigration = { version: number; name: string };
+
+async function atomic<T>(db: DatabaseConnection, task: () => Promise<T>): Promise<T> {
+  await db.execAsync('BEGIN IMMEDIATE');
+  try {
+    const result = await task();
+    await db.execAsync('COMMIT');
+    return result;
+  } catch (error) {
+    try {
+      await db.execAsync('ROLLBACK');
+    } catch (rollbackError) {
+      throw new AggregateError([error, rollbackError], 'Falha ao reverter a transação SQLite.');
+    }
+    throw error;
+  }
+}
+
+// Called before the connection is made available to application consumers.
+export async function initializeDatabase(
+  db: DatabaseConnection,
+  migrations: readonly Migration[] = MIGRATIONS,
+): Promise<void> {
+  for (const [index, migration] of migrations.entries()) {
+    if (migration.version !== index + 1 || !migration.name.trim() || !migration.statements.length) {
+      throw new Error('Sequência de migrações inválida.');
+    }
+  }
+
+  await db.execAsync('PRAGMA busy_timeout = 5000');
+  await db.execAsync('PRAGMA journal_mode = WAL');
+  await db.execAsync('PRAGMA foreign_keys = ON');
+  const foreignKeys = await db.getFirstAsync<{ foreign_keys: number }>('PRAGMA foreign_keys');
+  if (foreignKeys?.foreign_keys !== 1) {
+    throw new Error('Não foi possível habilitar a integridade referencial.');
+  }
+
+  await atomic(db, async () => {
+    await db.execAsync(`CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY NOT NULL CHECK (version > 0),
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    )`);
+    const applied = await db.getAllAsync<AppliedMigration>(
+      'SELECT version, name FROM schema_migrations ORDER BY version',
+    );
+
+    for (const [index, entry] of applied.entries()) {
+      const expected = migrations[index];
+      if (!expected || entry.version !== expected.version || entry.name !== expected.name) {
+        throw new Error('Histórico de migrações incompatível com esta versão do Financeiro.');
+      }
+    }
+
+    for (const migration of migrations.slice(applied.length)) {
+      for (const statement of migration.statements) {
+        await db.execAsync(statement);
+      }
+      await db.runAsync(
+        'INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)',
+        migration.version,
+        migration.name,
+        new Date().toISOString(),
+      );
+    }
+  });
+}
+
+export type TransactionConnection = Omit<DatabaseConnection, 'closeAsync'>;
+
+// All application access to this connection must use this queue.
+// Do not nest session operations or retain an executor outside its callback.
+export class DatabaseSession {
+  private readonly connection: DatabaseConnection;
+  private tail: Promise<void> = Promise.resolve();
+  private closePromise: Promise<void> | undefined;
+  private failed = false;
+
+  constructor(connection: DatabaseConnection) {
+    this.connection = connection;
+  }
+
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    if (this.closePromise) {
+      return Promise.reject(new Error('Conexão SQLite encerrada.'));
+    }
+    const result = this.tail.then(() => {
+      if (this.failed) {
+        throw new Error('Conexão SQLite indisponível após falha de rollback.');
+      }
+      return task();
+    });
+    this.tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  read<T>(task: (db: DatabaseReader) => Promise<T>): Promise<T> {
+    return this.enqueue(() => task(this.connection));
+  }
+
+  transaction<T>(task: (db: TransactionConnection) => Promise<T>): Promise<T> {
+    return this.enqueue(async () => {
+      try {
+        return await atomic(this.connection, () => task(this.connection));
+      } catch (error) {
+        if (error instanceof AggregateError) {
+          this.failed = true;
+        }
+        throw error;
+      }
+    });
+  }
+
+  close(): Promise<void> {
+    this.closePromise ??= this.tail.then(() => this.connection.closeAsync());
+    return this.closePromise;
+  }
+}

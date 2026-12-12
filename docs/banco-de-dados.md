@@ -1,0 +1,59 @@
+# Banco de dados — C06
+
+O Financeiro usa `expo-sqlite` para armazenar dados localmente. O arquivo
+`financeiro.db` é criado no diretório padrão de bancos do aplicativo Android.
+Não é distribuído um banco preenchido; nenhum dado pessoal é incluído no Git.
+
+## Inicialização e esquema
+
+`DatabaseProvider` abre uma conexão nova, configura WAL, espera até cinco segundos
+por bloqueios e habilita chaves estrangeiras antes de iniciar a migração.
+Somente depois de uma inicialização bem-sucedida são renderizadas as rotas.
+Uma falha de inicialização permite tentar novamente, sem excluir o banco.
+
+`src/core/database/database.ts` contém o catálogo ordenado de migrações.
+`schema_migrations` registra a versão, o nome e o instante de aplicação.
+A versão 1 cria `settings` (chave textual única, valor textual, timestamp).
+Não são criadas preferências ou transações fictícias. As regras financeiras e
+suas tabelas específicas serão implementadas nos commits correspondentes.
+
+| Tabela | Campos |
+| --- | --- |
+| schema_migrations | version (PK), name, applied_at |
+| settings | key (PK), value, updated_at |
+
+A inicialização lê e valida o histórico dentro de uma transação `BEGIN IMMEDIATE`.
+Migrações pendentes e seus registros são aplicados atomicamente. Uma falha reverte
+as alterações; versões desconhecidas ou históricos divergentes são rejeitados.
+Migrações publicadas nunca devem ser alteradas: adicionar a próxima versão em
+ordem, com nome estável. Não usar operações destrutivas sem estratégia de preservação.
+
+## Acesso pelos módulos
+
+`useDatabase()` retorna uma `DatabaseSession`. `read` recebe um executor de
+consultas e `transaction` recebe um executor de comandos e consultas. As operações
+são enfileiradas na mesma conexão para impedir que consultas concorrentes sejam
+incorporadas acidentalmente a uma transação. A conexão mantém a configuração de
+chaves estrangeiras durante as transações. Não expor a conexão nativa a consumidores,
+não guardar o executor fora do callback, não iniciar transações aninhadas e não
+chamar métodos da sessão dentro de callbacks da própria sessão. SQL com dados
+variáveis deve utilizar parâmetros. `execAsync` é reservado a SQL estático confiável.
+Em caso de falha de rollback, a sessão deixa de aceitar operações; não apagar dados.
+
+## Testes
+
+- `npm run test:database`: integração com SQLite real em arquivos temporários,
+  usando o SQLite nativo do Node.js 22. Os testes usam apenas dados sintéticos.
+- `npm test`: testes de interface e navegação; o provedor nativo é substituído
+  por um mock apenas na suíte de navegação.
+- `npm run check`: formatação, lint, tipos, Jest e integração SQLite.
+
+A integração desktop verifica o mesmo código TypeScript e o SQL, mas não a ponte
+nativa do Expo. Validar abertura, fechamento e reabertura no Android físico.
+O armazenamento no Expo Go é de desenvolvimento e não é o banco do APK final.
+
+## Limitações da etapa
+
+Ainda não existem CRUDs financeiros, migração da planilha ou backups. A estrutura
+SQLite não implica criptografia dos dados em repouso. O teste final de persistência
+com registros reais do aplicativo será realizado após implementar o primeiro CRUD.

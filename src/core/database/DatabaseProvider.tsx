@@ -1,0 +1,106 @@
+import { openDatabaseAsync } from 'expo-sqlite';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+
+import { AppButton } from '../../shared/components/AppButton';
+import { AppText } from '../../shared/components/AppText';
+import { colors, dimensions, spacing } from '../../theme';
+import { DATABASE_NAME, DatabaseSession, initializeDatabase } from './database';
+
+const DatabaseContext = createContext<DatabaseSession | null>(null);
+
+type DatabaseState =
+  { status: 'loading' } | { status: 'ready'; session: DatabaseSession } | { status: 'error' };
+
+export function DatabaseProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<DatabaseState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let disposed = false;
+    let session: DatabaseSession | undefined;
+
+    async function start() {
+      try {
+        const connection = await openDatabaseAsync(DATABASE_NAME, { useNewConnection: true });
+        try {
+          await initializeDatabase(connection);
+        } catch (error) {
+          await connection.closeAsync().catch(() => undefined);
+          throw error;
+        }
+        session = new DatabaseSession(connection);
+        if (disposed) {
+          await session.close();
+          return;
+        }
+        setState({ status: 'ready', session });
+      } catch {
+        if (!disposed) {
+          setState({ status: 'error' });
+        }
+      }
+    }
+
+    void start();
+    return () => {
+      disposed = true;
+      if (session) {
+        void session.close().catch(() => undefined);
+      }
+    };
+  }, [attempt]);
+
+  if (state.status === 'loading') {
+    return (
+      <View style={styles.container}>
+        <ActivityIndicator color={colors.accent} size="large" accessibilityLabel="Carregando" />
+        <AppText tone="secondary">Preparando armazenamento local...</AppText>
+      </View>
+    );
+  }
+
+  if (state.status === 'error') {
+    return (
+      <View style={styles.container}>
+        <AppText variant="title" tone="error" style={styles.centered}>
+          Não foi possível abrir o armazenamento
+        </AppText>
+        <AppText tone="secondary" style={styles.centered}>
+          Tente novamente. Seus dados não serão apagados automaticamente.
+        </AppText>
+        <AppButton
+          title="Tentar novamente"
+          onPress={() => {
+            setState({ status: 'loading' });
+            setAttempt((previous) => previous + 1);
+          }}
+        />
+      </View>
+    );
+  }
+
+  return <DatabaseContext.Provider value={state.session}>{children}</DatabaseContext.Provider>;
+}
+
+export function useDatabase(): DatabaseSession {
+  const session = useContext(DatabaseContext);
+  if (!session) {
+    throw new Error('useDatabase deve ser utilizado dentro de DatabaseProvider.');
+  }
+  return session;
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: dimensions.screenPadding,
+    gap: spacing.lg,
+  },
+  centered: {
+    textAlign: 'center',
+  },
+});
