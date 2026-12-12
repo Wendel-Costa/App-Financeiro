@@ -1,36 +1,93 @@
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, waitFor } from '@testing-library/react-native';
 
-import App from '../../App';
+import { renderRouter, screen, testRouter } from 'expo-router/testing-library';
+
+import RootLayout from '../../src/app/_layout';
+import TabLayout from '../../src/app/(tabs)/_layout';
+
+import HomeRoute from '../../src/app/(tabs)/index';
+import ExpensesRoute from '../../src/app/(tabs)/gastos';
+import FixedExpensesRoute from '../../src/app/(tabs)/gastos-fixos';
+import CreditRoute from '../../src/app/(tabs)/credito';
+import InvestmentsRoute from '../../src/app/(tabs)/investimentos';
+import SettingsRoute from '../../src/app/configuracoes';
+
 import appConfig from '../../app.json';
 
-describe('App', () => {
-  it('deve exibir o nome do aplicativo', async () => {
-    await render(<App />);
+const routes = {
+  _layout: RootLayout,
+  '(tabs)/_layout': TabLayout,
+  '(tabs)/index': HomeRoute,
+  '(tabs)/gastos': ExpensesRoute,
+  '(tabs)/gastos-fixos': FixedExpensesRoute,
+  '(tabs)/credito': CreditRoute,
+  '(tabs)/investimentos': InvestmentsRoute,
+  configuracoes: SettingsRoute,
+};
+
+describe('Navegação principal', () => {
+  it('deve iniciar o aplicativo na Home', async () => {
+    await renderRouter(routes);
+
+    expect(screen).toHavePathname('/');
 
     expect(screen.getByText('Financeiro')).toBeOnTheScreen();
+
+    expect(screen.getByText('Visão geral')).toBeOnTheScreen();
   });
 
-  it('deve exibir o subtítulo do aplicativo', async () => {
-    await render(<App />);
+  it('deve apresentar as cinco abas principais', async () => {
+    await renderRouter(routes);
 
-    expect(screen.getByText('Organização financeira pessoal')).toBeOnTheScreen();
+    expect(screen.getByTestId('tab-home')).toBeOnTheScreen();
+
+    expect(screen.getByTestId('tab-gastos')).toBeOnTheScreen();
+
+    expect(screen.getByTestId('tab-gastos-fixos')).toBeOnTheScreen();
+
+    expect(screen.getByTestId('tab-credito')).toBeOnTheScreen();
+
+    expect(screen.getByTestId('tab-investimentos')).toBeOnTheScreen();
   });
 
-  it('deve exibir o logotipo acessível do aplicativo', async () => {
-    await render(<App />);
+  it.each([
+    ['tab-gastos', '/gastos'],
+    ['tab-gastos-fixos', '/gastos-fixos'],
+    ['tab-credito', '/credito'],
+    ['tab-investimentos', '/investimentos'],
+  ])('deve navegar corretamente pela aba %s', async (tabId, pathname) => {
+    await renderRouter(routes);
 
-    expect(
-      screen.getByRole('image', {
-        name: 'Símbolo de cifrão do Financeiro',
+    await fireEvent.press(screen.getByTestId(tabId));
+
+    await waitFor(() => {
+      expect(screen).toHavePathname(pathname);
+    });
+  });
+
+  it('deve abrir as configurações e retornar à Home', async () => {
+    await renderRouter(routes);
+
+    await fireEvent.press(
+      screen.getByRole('button', {
+        name: 'Abrir configurações',
       }),
-    ).toBeOnTheScreen();
-  });
+    );
 
-  it('deve exibir a versão definida na configuração do Expo', async () => {
-    await render(<App />);
+    await waitFor(() => {
+      expect(screen).toHavePathname('/configuracoes');
+    });
 
-    const expectedVersion = `Versão ${appConfig.expo.version}`;
+    expect(screen.getByText('Feito por Wendel Costa')).toBeOnTheScreen();
 
-    expect(screen.getByText(expectedVersion)).toBeOnTheScreen();
+    expect(screen.getByText('Financeiro © 2026')).toBeOnTheScreen();
+
+    expect(screen.getByText(`Versão ${appConfig.expo.version}`)).toBeOnTheScreen();
+
+    await testRouter.back();
+
+    expect(screen).toHavePathname('/');
+
+    expect(screen.getByText('Visão geral')).toBeOnTheScreen();
   });
 });

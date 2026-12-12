@@ -7,7 +7,7 @@ module.exports = {
 
   restoreMocks: true,
 
-  collectCoverageFrom: ['App.tsx', 'src/**/*.{ts,tsx}', '!src/**/*.d.ts'],
+  collectCoverageFrom: ['src/**/*.{ts,tsx}', '!src/**/*.d.ts'],
 
   coverageDirectory: 'coverage',
 

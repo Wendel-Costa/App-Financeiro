@@ -3,6 +3,7 @@
     "name": "Financeiro",
     "slug": "financeiro",
     "version": "0.1.0",
+    "scheme": "financeiro",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "platforms": ["android"],
@@ -18,6 +19,7 @@
       }
     },
     "plugins": [
+      "expo-router",
       [
         "expo-splash-screen",
         {
@@ -26,7 +28,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#F6F8F5"
         }
-      ]
+      ],
+      "expo-asset"
     ],
     "updates": {
       "enabled": false
