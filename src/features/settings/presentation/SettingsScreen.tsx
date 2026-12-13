@@ -14,10 +14,7 @@ import {
 } from '../../../shared/components';
 import { APP_INFO } from '../../../shared/constants/app-info';
 import { colors, dimensions, radius, spacing } from '../../../theme';
-import {
-  DEFAULT_CYCLE_START_DAY,
-  resolveFinancialCycle,
-} from '../../financial-cycles/domain/financial-cycle';
+import { resolveFinancialCycle } from '../../financial-cycles/domain/financial-cycle';
 import {
   DEFAULT_AUTOMATIONS,
   parseDayInput,
@@ -90,7 +87,7 @@ export default function SettingsScreen() {
   const [snapshot, setSnapshot] = useState<FinancialSettingsSnapshot | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [loadError, setLoadError] = useState(false);
-  const [cycleDay, setCycleDay] = useState(String(DEFAULT_CYCLE_START_DAY));
+  const [cycleDay, setCycleDay] = useState('');
   const [salaryAmount, setSalaryAmount] = useState('');
   const [salaryDay, setSalaryDay] = useState('20');
   const [salaryAuto, setSalaryAuto] = useState(true);
@@ -110,7 +107,7 @@ export default function SettingsScreen() {
         setSnapshot(data);
         const cycle = data.cycleRules[data.cycleRules.length - 1];
         const salary = data.salaryRules[data.salaryRules.length - 1];
-        setCycleDay(String(cycle?.startDay ?? DEFAULT_CYCLE_START_DAY));
+        setCycleDay(cycle ? String(cycle.startDay) : '');
         setSalaryAmount(salary ? formatBRL(salary.amountCents).replace('R$ ', '') : '');
         setSalaryDay(String(salary?.receiptDay ?? 20));
         setSalaryAuto(salary?.autoGenerate ?? true);
@@ -152,6 +149,7 @@ export default function SettingsScreen() {
         async () => {
           const rules = await repository.saveCycle(day, todayLocal());
           setSnapshot((old) => (old ? { ...old, cycleRules: rules } : old));
+          setCycleDay(String(day));
         },
         'Ciclo financeiro salvo.',
       );
@@ -172,6 +170,8 @@ export default function SettingsScreen() {
         async () => {
           const rules = await repository.saveSalary(input, todayLocal());
           setSnapshot((old) => (old ? { ...old, salaryRules: rules } : old));
+          setSalaryAmount(formatBRL(input.amountCents).replace('R$ ', ''));
+          setSalaryDay(String(input.receiptDay));
         },
         'Configuração salarial salva.',
       );
@@ -194,10 +194,31 @@ export default function SettingsScreen() {
     lastCycle?.effectiveFrom && lastCycle.effectiveFrom > today ? lastCycle : null;
   const latestSalary = snapshot?.salaryRules[snapshot.salaryRules.length - 1];
 
+  const cycleChanged = cycleDay.trim() !== (lastCycle ? String(lastCycle.startDay) : '');
+  let salaryChanged =
+    salaryAmount.trim() !==
+      (latestSalary ? formatBRL(latestSalary.amountCents).replace('R$ ', '') : '') ||
+    salaryDay.trim() !== String(latestSalary?.receiptDay ?? 20) ||
+    salaryAuto !== (latestSalary?.autoGenerate ?? true);
+  if (latestSalary) {
+    try {
+      const input = parseSalaryInput(salaryAmount, salaryDay, salaryAuto);
+      salaryChanged =
+        input.amountCents !== latestSalary.amountCents ||
+        input.receiptDay !== latestSalary.receiptDay ||
+        input.autoGenerate !== latestSalary.autoGenerate;
+    } catch {
+      /* Invalid edits remain visible for validation on save. */
+    }
+  }
+  const automationsChanged =
+    !!snapshot &&
+    (automations.autoPayInvoices !== snapshot.automations.autoPayInvoices ||
+      automations.reserveFixedExpenses !== snapshot.automations.reserveFixedExpenses ||
+      automations.autoPayFixedExpenses !== snapshot.automations.autoPayFixedExpenses);
+
   return (
     <ScreenContainer includeTopInset={false} includeBottomInset>
-      <AppText tone="secondary">Personalize sua experiência no Financeiro.</AppText>
-      <AppText variant="heading">Preferências financeiras</AppText>
       {!snapshot ? (
         <AppCard style={styles.card}>
           {loadError ? (
@@ -222,11 +243,12 @@ export default function SettingsScreen() {
         <>
           <AppCard style={styles.card}>
             <AppText variant="heading">Ciclo financeiro</AppText>
-            <AppText tone="secondary">
-              {currentCycle
-                ? `Ciclo atual: ${formatDateBR(currentCycle.start)} a ${formatDateBR(currentCycle.endInclusive)}`
-                : 'Escolha o dia de início para configurar seu primeiro ciclo.'}
-            </AppText>
+            {currentCycle ? (
+              <AppText
+                variant="caption"
+                tone="secondary"
+              >{`Ciclo atual: ${formatDateBR(currentCycle.start)} a ${formatDateBR(currentCycle.endInclusive)}`}</AppText>
+            ) : null}
             {pendingCycle && pendingCycle.effectiveFrom ? (
               <AppText tone="accent">
                 Mudança para o dia {pendingCycle.startDay} programada para{' '}
@@ -239,11 +261,9 @@ export default function SettingsScreen() {
               onChangeText={setCycleDay}
               disabled={busy || !!pendingCycle}
             />
-            <AppText variant="caption" tone="secondary">
-              Alterações entram em vigor no próximo ciclo. Dias inexistentes são ajustados ao último
-              dia do mês.
-            </AppText>
-            <AppButton title="Salvar ciclo" onPress={saveCycle} disabled={busy || !!pendingCycle} />
+            {cycleChanged && !pendingCycle ? (
+              <AppButton title="Salvar ciclo" onPress={saveCycle} disabled={busy} />
+            ) : null}
             {message?.section === 'cycle' ? (
               <AppText accessibilityLiveRegion="polite" tone={message.error ? 'error' : 'success'}>
                 {message.text}
@@ -276,11 +296,9 @@ export default function SettingsScreen() {
                 Última configuração: vigência em {formatDateBR(latestSalary.effectiveFrom)}.
               </AppText>
             ) : null}
-            <AppText variant="caption" tone="secondary">
-              A primeira configuração vale a partir de hoje. Alterações posteriores valem a partir
-              de amanhã. Nenhuma entrada é criada nesta etapa.
-            </AppText>
-            <AppButton title="Salvar salário" onPress={saveSalary} disabled={busy} />
+            {salaryChanged ? (
+              <AppButton title="Salvar salário" onPress={saveSalary} disabled={busy} />
+            ) : null}
             {message?.section === 'salary' ? (
               <AppText accessibilityLiveRegion="polite" tone={message.error ? 'error' : 'success'}>
                 {message.text}
@@ -307,24 +325,22 @@ export default function SettingsScreen() {
               onChange={(v) => setAutomations((old) => ({ ...old, autoPayFixedExpenses: v }))}
               disabled={busy}
             />
-            <AppText variant="caption" tone="secondary">
-              Preferências serão usadas pelos módulos de automação. Não movimentam dinheiro no
-              banco.
-            </AppText>
-            <AppButton
-              title="Salvar automações"
-              onPress={() => {
-                void save(
-                  'automations',
-                  async () => {
-                    const result = await repository.saveAutomations(automations);
-                    setSnapshot((old) => (old ? { ...old, automations: result } : old));
-                  },
-                  'Automações salvas.',
-                );
-              }}
-              disabled={busy}
-            />
+            {automationsChanged ? (
+              <AppButton
+                title="Salvar automações"
+                onPress={() => {
+                  void save(
+                    'automations',
+                    async () => {
+                      const result = await repository.saveAutomations(automations);
+                      setSnapshot((old) => (old ? { ...old, automations: result } : old));
+                    },
+                    'Automações salvas.',
+                  );
+                }}
+                disabled={busy}
+              />
+            ) : null}
             {message?.section === 'automations' ? (
               <AppText accessibilityLiveRegion="polite" tone={message.error ? 'error' : 'success'}>
                 {message.text}
@@ -337,24 +353,15 @@ export default function SettingsScreen() {
         </>
       )}
       <AppCard style={styles.card}>
-        <AppText variant="heading">Categorias</AppText>
-        <AppText tone="secondary">Organize as categorias dos seus gastos.</AppText>
+        <AppText variant="heading">Gerenciamento</AppText>
         <AppButton title="Gerenciar categorias" onPress={() => router.push('/categorias')} />
-      </AppCard>
-      <AppCard style={styles.card}>
-        <AppText variant="heading">Privacidade</AppText>
-        <AppText tone="secondary">
-          O Financeiro armazena suas configurações localmente, sem integração bancária.
-        </AppText>
+        <AppButton title="Contas e bancos" onPress={() => router.push('/contas')} />
       </AppCard>
       <AppCard style={styles.about}>
         <AppText variant="heading">Sobre o aplicativo</AppText>
         <BrandLogo size={80} />
         <AppText variant="title">{APP_INFO.name}</AppText>
         <AppText tone="secondary">Versão {APP_INFO.version}</AppText>
-        <AppText tone="secondary" style={styles.centered}>
-          {APP_INFO.description}
-        </AppText>
       </AppCard>
       <View style={styles.footer}>
         <AppText variant="caption" tone="secondary">
@@ -390,6 +397,5 @@ const styles = StyleSheet.create({
   },
   toggleLabel: { flex: 1 },
   about: { alignItems: 'center', gap: spacing.md },
-  centered: { textAlign: 'center' },
   footer: { alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.xl },
 });

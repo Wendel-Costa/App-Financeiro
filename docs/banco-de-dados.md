@@ -71,3 +71,9 @@ A migração `salary_settings` cria regras salariais com `effective_from` único
 A migração `categories` cria `categories(id, name, name_key, archived)`, com
 identificador estável, chave de nome normalizada única e arquivamento lógico.
 Insere as cinco categorias iniciais somente na migração. Veja [categorias](categorias.md).
+
+## Atualização C11 — versão 5
+
+A migração `accounts` cria `accounts(id, name, name_key, archived)` sem dados
+iniciais. Identificadores são estáveis; arquivamento não remove registros.
+As referências dos módulos futuros devem preservar contas arquivadas no histórico.

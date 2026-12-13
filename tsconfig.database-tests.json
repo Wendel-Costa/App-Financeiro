@@ -15,6 +15,7 @@
     "src/core/database/database.ts",
     "src/features/financial-cycles/infrastructure/cycle-rule-repository.ts",
     "src/features/settings/infrastructure/financial-settings-repository.ts",
-    "src/features/categories/infrastructure/category-repository.ts"
+    "src/features/categories/infrastructure/category-repository.ts",
+    "src/features/accounts/infrastructure/account-repository.ts"
   ]
 }

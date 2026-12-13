@@ -79,6 +79,18 @@ export const MIGRATIONS: readonly Migration[] = [
         ('00000000-0000-4000-8000-000000000005', 'Compras', 'compras')`,
     ],
   },
+  {
+    version: 5,
+    name: 'accounts',
+    statements: [
+      `CREATE TABLE accounts (
+        id TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 36),
+        name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+        name_key TEXT NOT NULL UNIQUE CHECK (length(name_key) > 0),
+        archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
+      )`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

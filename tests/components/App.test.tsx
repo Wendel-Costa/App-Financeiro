@@ -11,6 +11,7 @@ import CreditRoute from '../../src/app/(tabs)/credito';
 import InvestmentsRoute from '../../src/app/(tabs)/investimentos';
 import SettingsRoute from '../../src/app/configuracoes';
 import CategoriesRoute from '../../src/app/categorias';
+import AccountsRoute from '../../src/app/contas';
 import appConfig from '../../app.json';
 
 // Navigation is tested independently from the native SQLite bridge.
@@ -36,6 +37,9 @@ jest.mock('../../src/features/settings/infrastructure/financial-settings-reposit
     async saveCycle(day: number) {
       return [{ startDay: day, effectiveFrom: null }];
     }
+    async saveAutomations(input: unknown) {
+      return input;
+    }
   },
 }));
 
@@ -47,8 +51,22 @@ jest.mock('../../src/features/categories/infrastructure/category-repository', ()
     async create(name: string) {
       return { id: '2', name, archived: false };
     }
+    async rename(id: string, name: string) {
+      return { id, name, archived: false };
+    }
     async setArchived(id: string, archived: boolean) {
       return { id, name: 'Alimentação', archived };
+    }
+  },
+}));
+
+jest.mock('../../src/features/accounts/infrastructure/account-repository', () => ({
+  AccountRepository: class {
+    async list() {
+      return [];
+    }
+    async create(name: string) {
+      return { id: 'account-1', name, archived: false };
     }
   },
 }));
@@ -63,6 +81,7 @@ const routes = {
   '(tabs)/investimentos': InvestmentsRoute,
   configuracoes: SettingsRoute,
   categorias: CategoriesRoute,
+  contas: AccountsRoute,
 };
 
 describe('Navegação principal', () => {
@@ -118,6 +137,7 @@ describe('Configurações financeiras', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Salvar ciclo' }));
     expect(await screen.findByText('Ciclo financeiro salvo.')).toBeOnTheScreen();
     expect(screen.getByText(/^Ciclo atual:/)).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Salvar ciclo' })).toBeNull();
   });
 
   it('rejeita dia inválido antes de salvar', async () => {
@@ -141,6 +161,7 @@ describe('Gerenciamento de categorias', () => {
 
   it('cria categoria e atualiza a lista', async () => {
     await renderRouter(routes, { initialUrl: '/categorias' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Nova categoria' }));
     const input = await screen.findByLabelText('Nome da categoria');
     await fireEvent.changeText(input, 'Faculdade');
     await fireEvent.press(screen.getByRole('button', { name: 'Criar categoria' }));
@@ -153,5 +174,63 @@ describe('Gerenciamento de categorias', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Arquivar Alimentação' }));
     expect(await screen.findByText('Categoria arquivada.')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Reativar Alimentação' })).toBeOnTheScreen();
+  });
+});
+
+describe('Interface compacta', () => {
+  it('exibe o formulário de criação somente após solicitação e fecha ao cancelar', async () => {
+    await renderRouter(routes, { initialUrl: '/categorias' });
+    const create = await screen.findByRole('button', { name: 'Nova categoria' });
+    expect(screen.queryByLabelText('Nome da categoria')).toBeNull();
+    await fireEvent.press(create);
+    expect(screen.getByLabelText('Nome da categoria')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByLabelText('Nome da categoria')).toBeNull();
+  });
+
+  it('substitui a linha da categoria pelo editor e salva o novo nome', async () => {
+    await renderRouter(routes, { initialUrl: '/categorias' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Editar Alimentação' }));
+    expect(screen.queryByText('Alimentação')).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText('Nome da categoria'), 'Mercado');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar alteração' }));
+    expect(await screen.findByText('Mercado')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Nome da categoria')).toBeNull();
+  });
+
+  it('oculta os botões de salvar sem alterações e ao desfazer uma mudança', async () => {
+    await renderRouter(routes, { initialUrl: '/configuracoes' });
+    const input = await screen.findByLabelText('Dia de início do ciclo');
+    expect(screen.queryByRole('button', { name: 'Salvar ciclo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Salvar salário' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Salvar automações' })).toBeNull();
+    await fireEvent.changeText(input, '20');
+    expect(screen.getByRole('button', { name: 'Salvar ciclo' })).toBeOnTheScreen();
+    await fireEvent.changeText(input, '');
+    expect(screen.queryByRole('button', { name: 'Salvar ciclo' })).toBeNull();
+  });
+
+  it('exibe salvar automações somente enquanto houver alterações', async () => {
+    await renderRouter(routes, { initialUrl: '/configuracoes' });
+    const toggle = await screen.findByLabelText('Considerar gastos fixos na virada do ciclo');
+    await fireEvent(toggle, 'valueChange', false);
+    expect(screen.getByRole('button', { name: 'Salvar automações' })).toBeOnTheScreen();
+    await fireEvent(toggle, 'valueChange', true);
+    expect(screen.queryByRole('button', { name: 'Salvar automações' })).toBeNull();
+    await fireEvent(toggle, 'valueChange', false);
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar automações' }));
+    expect(await screen.findByText('Automações salvas.')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Salvar automações' })).toBeNull();
+  });
+
+  it('abre contas vazias e cria uma conta sob demanda', async () => {
+    await renderRouter(routes, { initialUrl: '/configuracoes' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Contas e bancos' }));
+    await waitFor(() => expect(screen).toHavePathname('/contas'));
+    expect(await screen.findByText('Ativas (0)')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Nova conta' }));
+    await fireEvent.changeText(screen.getByLabelText('Nome da conta'), 'Banco exemplo');
+    await fireEvent.press(screen.getByRole('button', { name: 'Criar conta' }));
+    expect(await screen.findByText('Banco exemplo')).toBeOnTheScreen();
   });
 });

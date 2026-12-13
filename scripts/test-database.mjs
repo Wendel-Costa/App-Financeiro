@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
+import { AccountRepository } from '../build/database-tests/features/accounts/infrastructure/account-repository.js';
 import { CategoryRepository } from '../build/database-tests/features/categories/infrastructure/category-repository.js';
 import { FinancialSettingsRepository } from '../build/database-tests/features/settings/infrastructure/financial-settings-repository.js';
 
@@ -476,4 +477,82 @@ test('cadastros concorrentes de nomes equivalentes criam somente uma categoria',
   const results = await Promise.allSettled([repo.create('Faculdade'), repo.create(' FACULDADE ')]);
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
   assert.equal((await repo.list()).length, 6);
+});
+
+test('migração v4 para v5 cria contas vazias e preserva categorias', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db, MIGRATIONS.slice(0, 4));
+  await put(db, 'example', 'value');
+  const session = new DatabaseSession(db);
+  const category = await new CategoryRepository(session).create('Faculdade');
+  await initializeDatabase(db);
+  assert.deepEqual(await new AccountRepository(session).list(true), []);
+  assert.equal(await count(db, 'settings'), 1);
+  assert.equal(await count(db, 'schema_migrations'), 5);
+  assert.equal(
+    (await new CategoryRepository(session).list()).find((c) => c.id === category.id).name,
+    'Faculdade',
+  );
+});
+
+test('contas validam nomes e preservam UUID na edição', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const repo = new AccountRepository(new DatabaseSession(db));
+  const account = await repo.create('  Banco   Exemplo ');
+  assert.match(account.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(account.name, 'Banco Exemplo');
+  await assert.rejects(repo.create('BANCO EXEMPLO'), /Já existe/);
+  await assert.rejects(repo.create(' '), /nome/);
+  assert.deepEqual(await repo.rename(account.id, 'Outro banco'), {
+    ...account,
+    name: 'Outro banco',
+  });
+  await assert.rejects(repo.rename('missing', 'Outro'), /não encontrada/);
+});
+
+test('arquivar e reativar conta preserva referências', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const repo = new AccountRepository(new DatabaseSession(db));
+  const account = await repo.create('Banco exemplo');
+  await db.execAsync(
+    'CREATE TABLE test_movement (account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT)',
+  );
+  await db.runAsync('INSERT INTO test_movement VALUES (?)', account.id);
+  await repo.setArchived(account.id, true);
+  assert.deepEqual(await repo.list(), []);
+  assert.deepEqual(await repo.list(true), [{ ...account, archived: true }]);
+  await assert.rejects(repo.create('BANCO EXEMPLO'), /Já existe/);
+  await assert.rejects(db.runAsync('DELETE FROM accounts WHERE id = ?', account.id), /FOREIGN KEY/);
+  assert.equal(await count(db, 'test_movement'), 1);
+  assert.deepEqual(await repo.setArchived(account.id, false), account);
+});
+
+test('contas persistem após reabertura', async (t) => {
+  const connect = fixture(t);
+  const db = connect();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const repo = new AccountRepository(session);
+  const item = await repo.create('Banco exemplo');
+  await repo.setArchived(item.id, true);
+  await session.close();
+  const reopened = connect();
+  await initializeDatabase(reopened);
+  assert.deepEqual(await new AccountRepository(new DatabaseSession(reopened)).list(true), [
+    { ...item, archived: true },
+  ]);
+});
+
+test('contas concorrentes com mesmo nome não duplicam', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const repo = new AccountRepository(new DatabaseSession(db));
+  const results = await Promise.allSettled([
+    repo.create('Banco exemplo'),
+    repo.create(' BANCO EXEMPLO '),
+  ]);
+  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+  assert.equal((await repo.list()).length, 1);
 });
