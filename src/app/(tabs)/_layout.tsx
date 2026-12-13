@@ -1,13 +1,13 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors } from '../../theme';
 
-export const unstable_settings = {
-  anchor: 'index',
-};
+export const unstable_settings = { anchor: 'index' };
 
 export default function TabLayout() {
+  const { bottom } = useSafeAreaInsets();
   return (
     <Tabs
       backBehavior="initialRoute"
@@ -21,15 +21,12 @@ export default function TabLayout() {
           backgroundColor: colors.surface,
           borderTopColor: colors.border,
           borderTopWidth: 1,
+          height: 64 + bottom,
           paddingTop: 4,
+          paddingBottom: bottom + 4,
         },
-        tabBarLabelStyle: {
-          fontSize: 10,
-          fontWeight: '600',
-        },
-        tabBarItemStyle: {
-          paddingVertical: 4,
-        },
+        tabBarLabelStyle: { fontSize: 10, fontWeight: '600' },
+        tabBarItemStyle: { paddingVertical: 4 },
       }}
     >
       <Tabs.Screen
@@ -47,7 +44,6 @@ export default function TabLayout() {
           ),
         }}
       />
-
       <Tabs.Screen
         name="gastos"
         options={{
@@ -63,7 +59,6 @@ export default function TabLayout() {
           ),
         }}
       />
-
       <Tabs.Screen
         name="gastos-fixos"
         options={{
@@ -79,7 +74,6 @@ export default function TabLayout() {
           ),
         }}
       />
-
       <Tabs.Screen
         name="credito"
         options={{
@@ -95,7 +89,6 @@ export default function TabLayout() {
           ),
         }}
       />
-
       <Tabs.Screen
         name="investimentos"
         options={{

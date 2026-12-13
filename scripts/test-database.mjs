@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
+import { FinancialSettingsRepository } from '../build/database-tests/features/settings/infrastructure/financial-settings-repository.js';
+
 import { CycleRuleRepository } from '../build/database-tests/features/financial-cycles/infrastructure/cycle-rule-repository.js';
 
 import {
@@ -294,4 +296,89 @@ test('SQLite rejeita dia inválido e segunda regra inicial', async (t) => {
     /CHECK/,
   );
   assert.equal(await count(db, 'financial_cycle_rules'), 1);
+});
+
+test('migração v2 para v3 preserva a regra de ciclo e as preferências', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db, MIGRATIONS.slice(0, 2));
+  await put(db, 'example', 'value');
+  const session = new DatabaseSession(db);
+  await new CycleRuleRepository(session).initialize(25);
+  await initializeDatabase(db);
+  const result = await new FinancialSettingsRepository(session).load();
+  assert.equal(result.cycleRules[0].startDay, 25);
+  assert.deepEqual(result.salaryRules, []);
+  assert.equal(await count(db, 'settings'), 1);
+  assert.equal(await count(db, 'schema_migrations'), 3);
+});
+
+test('configurações vazias possuem sugestões e não geram registros', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const repo = new FinancialSettingsRepository(new DatabaseSession(db));
+  assert.deepEqual(await repo.load(), {
+    cycleRules: [],
+    salaryRules: [],
+    automations: { autoPayInvoices: true, reserveFixedExpenses: true, autoPayFixedExpenses: false },
+  });
+  assert.equal(await count(db, 'salary_settings'), 0);
+});
+
+test('configurações de ciclo, salário e automações sobrevivem à reabertura', async (t) => {
+  const connect = fixture(t);
+  const db = connect();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const repo = new FinancialSettingsRepository(session);
+  await repo.saveCycle(15, '2027-01-10');
+  await repo.saveSalary({ amountCents: 123456, receiptDay: 27, autoGenerate: true }, '2027-01-10');
+  await repo.saveAutomations({
+    autoPayInvoices: false,
+    reserveFixedExpenses: true,
+    autoPayFixedExpenses: false,
+  });
+  const expected = await repo.load();
+  await session.close();
+  const second = connect();
+  await initializeDatabase(second);
+  assert.deepEqual(
+    await new FinancialSettingsRepository(new DatabaseSession(second)).load(),
+    expected,
+  );
+});
+
+test('mudanças de salário preservam a regra vigente e substituem somente a futura', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const repo = new FinancialSettingsRepository(new DatabaseSession(db));
+  const initial = { amountCents: 300000, receiptDay: 20, autoGenerate: true };
+  await repo.saveSalary(initial, '2027-01-10');
+  await repo.saveSalary({ ...initial, amountCents: 400000 }, '2027-01-31');
+  await repo.saveSalary({ ...initial, autoGenerate: false }, '2027-01-31');
+  assert.deepEqual((await repo.load()).salaryRules, [
+    { ...initial, effectiveFrom: '2027-01-10' },
+    { ...initial, autoGenerate: false, effectiveFrom: '2027-02-01' },
+  ]);
+});
+
+test('configuração inválida não altera dados existentes', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const repo = new FinancialSettingsRepository(new DatabaseSession(db));
+  const before = await repo.load();
+  await assert.rejects(
+    repo.saveSalary({ amountCents: -1, receiptDay: 20, autoGenerate: true }, '2027-01-10'),
+  );
+  await assert.rejects(repo.saveCycle(32, '2027-01-10'));
+  await assert.rejects(
+    db.runAsync(
+      'INSERT INTO salary_settings (effective_from, amount_cents, receipt_day, auto_generate) VALUES (?, ?, ?, ?)',
+      '2027-01-10',
+      100,
+      32,
+      1,
+    ),
+    /CHECK/,
+  );
+  assert.deepEqual(await repo.load(), before);
 });

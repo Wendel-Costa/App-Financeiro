@@ -46,7 +46,8 @@
     "test:coverage": "jest --coverage",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run test:database",
     "lint": "eslint . --max-warnings 0",
-    "test:database": "tsc -p tsconfig.database-tests.json && node --test scripts/test-database.mjs"
+    "test:database": "tsc -p tsconfig.database-tests.json && node --test scripts/test-database.mjs",
+    "prelint": "tsc -p tsconfig.database-tests.json"
   },
   "private": true
 }

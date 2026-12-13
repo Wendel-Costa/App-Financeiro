@@ -48,6 +48,19 @@ export const MIGRATIONS: readonly Migration[] = [
         ON financial_cycle_rules ((1)) WHERE effective_from IS NULL`,
     ],
   },
+  {
+    version: 3,
+    name: 'salary_settings',
+    statements: [
+      `CREATE TABLE salary_settings (
+        id INTEGER PRIMARY KEY,
+        effective_from TEXT NOT NULL UNIQUE CHECK (length(effective_from) = 10 AND effective_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+        amount_cents INTEGER NOT NULL CHECK (typeof(amount_cents) = 'integer' AND amount_cents BETWEEN 1 AND 9007199254740991),
+        receipt_day INTEGER NOT NULL CHECK (typeof(receipt_day) = 'integer' AND receipt_day BETWEEN 1 AND 31),
+        auto_generate INTEGER NOT NULL CHECK (auto_generate IN (0, 1))
+      )`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

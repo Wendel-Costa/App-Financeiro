@@ -16,6 +16,26 @@ import appConfig from '../../app.json';
 // Actual SQL is tested separately by scripts/test-database.mjs.
 jest.mock('../../src/core/database/DatabaseProvider', () => ({
   DatabaseProvider: ({ children }: { children: ReactNode }) => children,
+  useDatabase: () => null,
+}));
+
+jest.mock('../../src/features/settings/infrastructure/financial-settings-repository', () => ({
+  FinancialSettingsRepository: class {
+    async load() {
+      return {
+        cycleRules: [],
+        salaryRules: [],
+        automations: {
+          autoPayInvoices: true,
+          reserveFixedExpenses: true,
+          autoPayFixedExpenses: false,
+        },
+      };
+    }
+    async saveCycle(day: number) {
+      return [{ startDay: day, effectiveFrom: null }];
+    }
+  },
 }));
 
 const routes = {
@@ -71,5 +91,26 @@ describe('Navegação principal', () => {
     await testRouter.back();
     expect(screen).toHavePathname('/');
     expect(screen.getByText('Visão geral')).toBeOnTheScreen();
+  });
+});
+
+describe('Configurações financeiras', () => {
+  it('permite salvar o primeiro ciclo e exibe confirmação', async () => {
+    await renderRouter(routes, { initialUrl: '/configuracoes' });
+    const input = await screen.findByLabelText('Dia de início do ciclo');
+    await fireEvent.changeText(input, '15');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar ciclo' }));
+    expect(await screen.findByText('Ciclo financeiro salvo.')).toBeOnTheScreen();
+    expect(screen.getByText(/^Ciclo atual:/)).toBeOnTheScreen();
+  });
+
+  it('rejeita dia inválido antes de salvar', async () => {
+    await renderRouter(routes, { initialUrl: '/configuracoes' });
+    const input = await screen.findByLabelText('Dia de início do ciclo');
+    await fireEvent.changeText(input, '32');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar ciclo' }));
+    expect(
+      await screen.findByText('O dia de início do ciclo deve ser um inteiro de 1 a 31.'),
+    ).toBeOnTheScreen();
   });
 });

@@ -61,3 +61,7 @@ O armazenamento no Expo Go é de desenvolvimento e não é o banco do APK final.
 Ainda não existem CRUDs financeiros, migração da planilha ou backups. A estrutura
 SQLite não implica criptografia dos dados em repouso. O teste final de persistência
 com registros reais do aplicativo será realizado após implementar o primeiro CRUD.
+
+## Atualização C09 — versão 3
+
+A migração `salary_settings` cria regras salariais com `effective_from` único, `amount_cents` inteiro positivo, `receipt_day` entre 1 e 31 e `auto_generate` booleano representado por 0 ou 1. As preferências gerais de automação são persistidas na tabela `settings` com chave `financial_automations`. A migração preserva as tabelas e registros anteriores. Consulte `configuracoes-financeiras.md` para a política de vigência.
