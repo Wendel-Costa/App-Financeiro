@@ -222,8 +222,9 @@ export default function IncomeScreen() {
         disabled={busy}
       />
       <View style={styles.actions}>
-        <CompactAction title="Salvar" accent disabled={busy} onPress={saveDraft} />
+        <CompactAction filled title="Salvar" accent disabled={busy} onPress={saveDraft} />
         <CompactAction
+          filled
           title="Cancelar"
           disabled={busy}
           onPress={() => {
@@ -279,6 +280,7 @@ export default function IncomeScreen() {
                 ) : null}
                 <View style={styles.actions}>
                   <CompactAction
+                    filled
                     title="Salvar"
                     accent
                     disabled={busy}
@@ -294,6 +296,7 @@ export default function IncomeScreen() {
                     }}
                   />
                   <CompactAction
+                    filled
                     title="Cancelar"
                     disabled={busy}
                     onPress={() => setOpeningEdit(false)}

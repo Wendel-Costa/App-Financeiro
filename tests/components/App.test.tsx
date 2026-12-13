@@ -14,6 +14,9 @@ import CategoriesRoute from '../../src/app/categorias';
 import AccountsRoute from '../../src/app/contas';
 import IncomeRoute from '../../src/app/entradas';
 import appConfig from '../../app.json';
+import { FinancialSettingsRepository } from '../../src/features/settings/infrastructure/financial-settings-repository';
+import { resolveFinancialCycle } from '../../src/features/financial-cycles/domain/financial-cycle';
+import { todayLocal } from '../../src/core/dates/dates';
 
 // Navigation is tested independently from the native SQLite bridge.
 // Actual SQL is tested separately by scripts/test-database.mjs.
@@ -161,6 +164,32 @@ describe('Configurações financeiras', () => {
     expect(await screen.findByText('Ciclo financeiro salvo.')).toBeOnTheScreen();
     expect(screen.getByText(/^Ciclo atual:/)).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Salvar ciclo' })).toBeNull();
+  });
+
+  it('permite editar uma alteração de ciclo ainda pendente', async () => {
+    const initial = [{ startDay: 20, effectiveFrom: null }];
+    const boundary = resolveFinancialCycle(todayLocal(), initial).endExclusive;
+    const rules = [...initial, { startDay: 5, effectiveFrom: boundary }];
+    jest.spyOn(FinancialSettingsRepository.prototype, 'load').mockResolvedValueOnce({
+      cycleRules: rules,
+      salaryRules: [],
+      automations: {
+        autoPayInvoices: true,
+        reserveFixedExpenses: true,
+        autoPayFixedExpenses: false,
+      },
+    });
+    const save = jest
+      .spyOn(FinancialSettingsRepository.prototype, 'saveCycle')
+      .mockResolvedValueOnce([...initial, { startDay: 10, effectiveFrom: boundary }]);
+    await renderRouter(routes, { initialUrl: '/configuracoes' });
+    const input = await screen.findByLabelText('Dia de início do ciclo');
+    expect(input).toBeEnabled();
+    await fireEvent.changeText(input, '10');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar ciclo' }));
+    expect(await screen.findByText('Ciclo financeiro salvo.')).toBeOnTheScreen();
+    expect(save).toHaveBeenCalledWith(10, todayLocal());
+    expect(screen.getByText(/Mudança para o dia 10 programada/)).toBeOnTheScreen();
   });
 
   it('rejeita dia inválido antes de salvar', async () => {

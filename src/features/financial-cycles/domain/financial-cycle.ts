@@ -125,7 +125,7 @@ export function previousFinancialCycle(
   return resolveFinancialCycle(addDays(cycle.start, -1), rules);
 }
 
-/** Schedule only after the active cycle. Existing scheduled changes are not overwritten. */
+/** Schedule only after the active cycle. A pending change may be revised or cancelled before it becomes effective. */
 export function scheduleCycleRuleChange(
   rules: readonly FinancialCycleRule[],
   newDay: number,
@@ -135,13 +135,12 @@ export function scheduleCycleRuleChange(
   const current = resolveFinancialCycle(today, rules);
   const last = rules[rules.length - 1];
   if (!last) throw new Error('Nenhuma regra de ciclo disponível.');
-  if (last.effectiveFrom !== null && last.effectiveFrom > today) {
-    throw new Error('Já existe uma mudança de ciclo programada.');
-  }
+  const base =
+    last.effectiveFrom !== null && last.effectiveFrom > today ? rules.slice(0, -1) : rules;
   if (current.configuredStartDay === newDay) {
-    return [...rules];
+    return [...base];
   }
-  const result = [...rules, { startDay: newDay, effectiveFrom: current.endExclusive }];
+  const result = [...base, { startDay: newDay, effectiveFrom: current.endExclusive }];
   validateCycleRules(result);
   return result;
 }

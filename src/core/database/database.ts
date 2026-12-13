@@ -120,6 +120,31 @@ export const MIGRATIONS: readonly Migration[] = [
       `CREATE INDEX income_date ON income(cancelled, date, id)`,
     ],
   },
+  {
+    version: 7,
+    name: 'expenses',
+    statements: [
+      `CREATE TABLE expenses (
+        id TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 36),
+        date TEXT NOT NULL CHECK (length(date) = 10 AND date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+        name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 160),
+        category_id TEXT NOT NULL REFERENCES categories(id),
+        payment_method TEXT NOT NULL CHECK (payment_method IN ('debit','credit','pix','cash','boleto')),
+        amount_cents INTEGER NOT NULL CHECK (typeof(amount_cents) = 'integer' AND amount_cents BETWEEN 1 AND 9007199254740991),
+        account_id TEXT REFERENCES accounts(id),
+        description TEXT NOT NULL DEFAULT '' CHECK (length(description) <= 500),
+        kind TEXT NOT NULL CHECK (kind IN ('expense','investment')),
+        origin TEXT NOT NULL CHECK (origin IN ('manual','template','fixed','system','import')),
+        cancelled INTEGER NOT NULL DEFAULT 0 CHECK (cancelled IN (0,1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK (payment_method IN ('cash','credit') OR account_id IS NOT NULL)
+      )`,
+      `CREATE INDEX expenses_date ON expenses(cancelled, date DESC, id)`,
+      `CREATE INDEX expenses_category ON expenses(category_id, date)`,
+      `CREATE INDEX expenses_account ON expenses(account_id, date)`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

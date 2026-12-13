@@ -86,3 +86,7 @@ início e saldo assinado), `income` (valores positivos em centavos, conta opcion
 competência salarial única, origem e cancelamento lógico) e índice por data.
 Não insere entradas nem saldo fictícios. O saldo inicial é separado de receita.
 Veja [entradas e saldo inicial](entradas-e-saldo-inicial.md).
+
+## Atualização C13 — versão 7
+
+A migração `expenses` cria os registros originais de gastos, com chaves estrangeiras para categorias e contas, valores inteiros positivos, cancelamento lógico e índices por data, categoria e conta. Nenhum gasto inicial é criado. Consulte [gastos](gastos.md).

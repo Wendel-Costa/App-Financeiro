@@ -6,7 +6,7 @@ A página interna de configurações permite salvar o dia de início do ciclo, o
 
 ## Ciclo financeiro
 
-A primeira regra deve ser confirmada explicitamente. O dia 20 é apenas uma sugestão. Mudanças posteriores entram em vigor no próximo início de ciclo calculado pela regra vigente. Uma mudança pendente não pode ser substituída pela interface; aguarda-se sua vigência. O período atual e a data da mudança são exibidos.
+A primeira regra deve ser confirmada explicitamente. O dia 20 é apenas uma sugestão. Mudanças posteriores entram em vigor no próximo início de ciclo calculado pela regra vigente. Desde o C13, uma mudança pendente pode ser substituída ou cancelada (selecionando o dia vigente) antes de entrar em vigor. O período atual e a data da mudança são exibidos.
 
 ## Salário
 

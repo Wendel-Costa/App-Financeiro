@@ -35,8 +35,7 @@ posterior a ela. Exemplo de mudança de 20 para 5 solicitada em 10/02/2027:
 
 Mudança para 25 na mesma data cria um período de transição de 20/02 a 24/02.
 É possível que dois ciclos terminem em fevereiro. O algoritmo nunca pula dias.
-Uma mudança pendente não é sobrescrita; a configuração futura de cancelamento
-ou revisão deverá ser explícita. O C09 ligará essas operações à interface.
+Desde o C13, uma mudança pendente pode ser revisada antes da vigência, mantendo a mesma fronteira. Escolher o dia vigente cancela a mudança pendente.
 Antes de permitir alterações com movimentações futuras já cadastradas, será
 necessário validar e informar o impacto dessas alterações; não há movimentações
 persistidas nesta etapa.
@@ -49,7 +48,7 @@ O repositório `CycleRuleRepository` usa a fila e as transações do C06.
 `initialize(day)` deve ser chamado explicitamente na configuração inicial e
 não altera registros existentes. `list()` retorna vazio antes da configuração.
 `resolve(date)` exige uma regra inicial existente; `scheduleChange(day,today)`
-programa a mudança de modo atômico, sem sobrescrever histórico.
+programa ou revisa a mudança de modo atômico, sem sobrescrever histórico vigente.
 
 Os períodos são derivados deterministicamente das regras versionadas, sem
 materializar antecipadamente ciclos vazios ou futuros. A tabela de ciclos

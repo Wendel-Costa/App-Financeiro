@@ -17,6 +17,7 @@
     "src/features/settings/infrastructure/financial-settings-repository.ts",
     "src/features/categories/infrastructure/category-repository.ts",
     "src/features/accounts/infrastructure/account-repository.ts",
-    "src/features/income/infrastructure/income-repository.ts"
+    "src/features/income/infrastructure/income-repository.ts",
+    "src/features/expenses/infrastructure/expense-repository.ts"
   ]
 }

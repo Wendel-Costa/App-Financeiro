@@ -8,6 +8,7 @@ type Props = {
   disabled?: boolean;
   accent?: boolean;
   accessibilityLabel?: string;
+  filled?: boolean;
 };
 export function CompactAction({
   title,
@@ -15,6 +16,7 @@ export function CompactAction({
   disabled = false,
   accent = false,
   accessibilityLabel = title,
+  filled = false,
 }: Props) {
   return (
     <Pressable
@@ -25,11 +27,15 @@ export function CompactAction({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
-        pressed && styles.pressed,
+        filled && (accent ? styles.primary : styles.secondary),
+        pressed && (filled ? styles.pressedFilled : styles.pressed),
         disabled && styles.disabled,
       ]}
     >
-      <AppText variant="label" tone={accent ? 'accent' : 'secondary'}>
+      <AppText
+        variant="label"
+        tone={filled ? (accent ? 'inverse' : 'primary') : accent ? 'accent' : 'secondary'}
+      >
         {title}
       </AppText>
     </Pressable>
@@ -45,6 +51,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: radius.md,
   },
+  primary: { backgroundColor: colors.accent, paddingHorizontal: spacing.md },
+  secondary: { backgroundColor: colors.secondary, paddingHorizontal: spacing.md },
+  pressedFilled: { opacity: 0.8 },
   pressed: { backgroundColor: colors.secondary },
   disabled: { opacity: 0.5 },
 });

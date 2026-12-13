@@ -10,7 +10,7 @@ import {
 
 type RuleRow = { start_day: number; effective_from: string | null };
 
-async function readRules(db: DatabaseReader): Promise<readonly FinancialCycleRule[]> {
+export async function readRules(db: DatabaseReader): Promise<readonly FinancialCycleRule[]> {
   const rows = await db.getAllAsync<RuleRow>(
     'SELECT start_day, effective_from FROM financial_cycle_rules ORDER BY effective_from ASC',
   );
@@ -51,7 +51,16 @@ export class CycleRuleRepository {
     return this.session.transaction(async (db) => {
       const current = await readRules(db);
       const updated = scheduleCycleRuleChange(current, newDay, today);
-      if (updated.length > current.length) {
+      const pending = current[current.length - 1];
+      if (pending?.effectiveFrom && pending.effectiveFrom > today) {
+        await db.runAsync(
+          'DELETE FROM financial_cycle_rules WHERE effective_from = ?',
+          pending.effectiveFrom,
+        );
+      }
+      const retained =
+        current.length - (pending?.effectiveFrom && pending.effectiveFrom > today ? 1 : 0);
+      if (updated.length > retained) {
         const rule = updated[updated.length - 1];
         if (!rule) throw new Error('Nova regra indisponível.');
         await db.runAsync(

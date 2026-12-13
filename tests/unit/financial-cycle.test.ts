@@ -123,10 +123,15 @@ describe('Ciclos financeiros', () => {
     );
   });
 
-  it('não cria vigência redundante nem sobrescreve mudança pendente', () => {
+  it('não cria vigência redundante e permite revisar ou cancelar mudança pendente', () => {
     expect(scheduleCycleRuleChange(rules, 20, '2027-02-10')).toEqual(rules);
     const updated = scheduleCycleRuleChange(rules, 5, '2027-02-10');
-    expect(() => scheduleCycleRuleChange(updated, 10, '2027-02-11')).toThrow(/programada/);
+    const revised = scheduleCycleRuleChange(updated, 10, '2027-02-11');
+    expect(revised).toEqual([...rules, { startDay: 10, effectiveFrom: '2027-02-20' }]);
+    expect(resolveFinancialCycle('2027-02-19', revised)).toEqual(
+      resolveFinancialCycle('2027-02-19', rules),
+    );
+    expect(scheduleCycleRuleChange(revised, 20, '2027-02-11')).toEqual(rules);
   });
 
   it('rejeita dias, datas e regras inválidas', () => {

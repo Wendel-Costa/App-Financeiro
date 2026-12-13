@@ -124,6 +124,7 @@ export function NamedRecordsScreen({ repository, kind }: Props) {
         />
         <View style={styles.formActions}>
           <CompactAction
+            filled
             accent
             title={item ? 'Salvar' : `Criar ${kind}`}
             disabled={busy || (item !== undefined && item.name === name)}
@@ -135,7 +136,7 @@ export function NamedRecordsScreen({ repository, kind }: Props) {
               );
             }}
           />
-          <CompactAction title="Cancelar" disabled={busy} onPress={cancel} />
+          <CompactAction filled title="Cancelar" disabled={busy} onPress={cancel} />
         </View>
         {message?.error ? (
           <AppText tone="error" accessibilityLiveRegion="polite">

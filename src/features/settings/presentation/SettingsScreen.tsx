@@ -294,10 +294,11 @@ export default function SettingsScreen() {
               label="Dia de início do ciclo"
               value={cycleDay}
               onChangeText={setCycleDay}
-              disabled={busy || !!pendingCycle}
+              disabled={busy}
             />
-            {cycleChanged && !pendingCycle ? (
+            {cycleChanged ? (
               <CompactAction
+                filled
                 accent
                 title="Salvar"
                 accessibilityLabel="Salvar ciclo"
@@ -351,6 +352,7 @@ export default function SettingsScreen() {
             ) : null}
             {salaryChanged ? (
               <CompactAction
+                filled
                 accent
                 title="Salvar"
                 accessibilityLabel="Salvar salário"
@@ -386,6 +388,7 @@ export default function SettingsScreen() {
             />
             {automationsChanged ? (
               <CompactAction
+                filled
                 accent
                 title="Salvar"
                 accessibilityLabel="Salvar automações"

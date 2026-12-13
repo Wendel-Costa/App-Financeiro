@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
+import { ExpenseRepository } from '../build/database-tests/features/expenses/infrastructure/expense-repository.js';
 import { IncomeRepository } from '../build/database-tests/features/income/infrastructure/income-repository.js';
 import { AccountRepository } from '../build/database-tests/features/accounts/infrastructure/account-repository.js';
 import { CategoryRepository } from '../build/database-tests/features/categories/infrastructure/category-repository.js';
@@ -270,8 +271,14 @@ test('mudança repetida ou inválida não grava registros extras', async (t) => 
   assert.equal(await count(db, 'financial_cycle_rules'), 1);
   await assert.rejects(repo.scheduleChange(32, '2027-01-01'));
   await repo.scheduleChange(5, '2027-01-01');
-  await assert.rejects(repo.scheduleChange(10, '2027-01-02'), /programada/);
+  await repo.scheduleChange(10, '2027-01-02');
+  assert.deepEqual(await repo.list(), [
+    { startDay: 20, effectiveFrom: null },
+    { startDay: 10, effectiveFrom: '2027-01-20' },
+  ]);
   assert.equal(await count(db, 'financial_cycle_rules'), 2);
+  await repo.scheduleChange(20, '2027-01-03');
+  assert.equal(await count(db, 'financial_cycle_rules'), 1);
 });
 
 test('SQLite rejeita dia inválido e segunda regra inicial', async (t) => {
@@ -722,4 +729,140 @@ test('conta salarial é versionada e vinculada a novas entradas automáticas', a
     (await repo.list()).map((r) => r.accountId),
     [account.id, null],
   );
+});
+
+const sampleExpense = {
+  date: '2027-02-19',
+  name: 'Mercado',
+  categoryId: '00000000-0000-4000-8000-000000000001',
+  paymentMethod: 'cash',
+  amountCents: 12345,
+  accountId: null,
+  description: '',
+  kind: 'expense',
+};
+async function expenseFixture(t) {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const cycles = new CycleRuleRepository(session);
+  await cycles.initialize(20);
+  return { db, session, cycles, repo: new ExpenseRepository(session) };
+}
+test('migração v6 para v7 preserva entradas, categorias e contas', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db, MIGRATIONS.slice(0, 6));
+  const session = new DatabaseSession(db);
+  const account = await new AccountRepository(session).create('Banco');
+  const income = await new IncomeRepository(session).create(
+    {
+      date: '2027-02-19',
+      kind: 'extra',
+      description: 'Extra',
+      amountCents: 5000,
+      accountId: account.id,
+    },
+    '2027-02-19',
+  );
+  await initializeDatabase(db);
+  assert.equal(await count(db, 'expenses'), 0);
+  assert.equal(await count(db, 'categories'), 5);
+  assert.deepEqual(await new IncomeRepository(session).list(), [income]);
+});
+test('gastos em dinheiro sem conta, identificação e limites de ciclo', async (t) => {
+  const { repo } = await expenseFixture(t);
+  const first = await repo.create(sampleExpense, '2027-02-20');
+  const second = await repo.create(
+    { ...sampleExpense, date: '2027-02-20', amountCents: 999 },
+    '2027-02-20',
+  );
+  assert.match(first.id, /^[0-9a-f-]{36}$/);
+  assert.notEqual(first.id, second.id);
+  assert.equal((await repo.cycleFor(first.id)).endInclusive, '2027-02-19');
+  assert.equal((await repo.listForCycle('2027-02-19')).totalCents, 12345);
+  assert.deepEqual((await repo.listForCycle('2027-02-20')).expenses, [second]);
+  assert.deepEqual(await repo.list(), [second, first]);
+});
+test('gastos exigem categoria ativa, conta quando aplicável e não permitem vínculos inválidos', async (t) => {
+  const { db, session, repo } = await expenseFixture(t);
+  await assert.rejects(
+    repo.create({ ...sampleExpense, paymentMethod: 'pix' }, '2027-02-20'),
+    /conta/,
+  );
+  await assert.rejects(
+    repo.create(
+      { ...sampleExpense, categoryId: 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa' },
+      '2027-02-20',
+    ),
+    /categoria ativa/,
+  );
+  const account = await new AccountRepository(session).create('Banco');
+  const saved = await repo.create(
+    { ...sampleExpense, paymentMethod: 'pix', accountId: account.id },
+    '2027-02-20',
+  );
+  await new AccountRepository(session).setArchived(account.id, true);
+  await new CategoryRepository(session).setArchived(sampleExpense.categoryId, true);
+  await assert.rejects(
+    repo.create({ ...sampleExpense, paymentMethod: 'pix', accountId: account.id }, '2027-02-20'),
+    /categoria ativa/,
+  );
+  assert.equal(
+    (await repo.edit(saved.id, { ...saved, amountCents: 500 }, '2027-02-20')).amountCents,
+    500,
+  );
+  await assert.rejects(
+    db.runAsync('DELETE FROM categories WHERE id=?', sampleExpense.categoryId),
+    /FOREIGN KEY/,
+  );
+  await assert.rejects(db.runAsync('DELETE FROM accounts WHERE id=?', account.id), /FOREIGN KEY/);
+});
+test('edição e cancelamento preservam identidade e não duplicam gastos', async (t) => {
+  const { repo, db } = await expenseFixture(t);
+  const original = await repo.create(sampleExpense, '2027-02-20');
+  const updated = await repo.edit(
+    original.id,
+    { ...sampleExpense, date: '2027-02-20', amountCents: 300 },
+    '2027-02-20',
+  );
+  assert.equal(updated.id, original.id);
+  assert.equal(updated.createdAt, original.createdAt);
+  assert.equal((await repo.listForCycle('2027-02-19')).totalCents, 0);
+  assert.equal((await repo.listForCycle('2027-02-20')).totalCents, 300);
+  await repo.cancel(original.id);
+  await repo.cancel(original.id);
+  assert.deepEqual(await repo.list(), []);
+  assert.equal(await count(db, 'expenses'), 1);
+  await assert.rejects(repo.edit(original.id, sampleExpense, '2027-02-20'), /indisponível/);
+});
+test('impede gastos futuros, valores inválidos, crédito e aportes ainda não integrados', async (t) => {
+  const { repo, db } = await expenseFixture(t);
+  for (const patch of [
+    { date: '2027-02-21' },
+    { amountCents: 0 },
+    { amountCents: 1.5 },
+    { paymentMethod: 'credit' },
+    { kind: 'investment' },
+  ]) {
+    await assert.rejects(repo.create({ ...sampleExpense, ...patch }, '2027-02-20'));
+  }
+  assert.equal(await count(db, 'expenses'), 0);
+});
+test('reabertura preserva gasto e consulta com mudança de ciclo ainda pendente', async (t) => {
+  const connect = fixture(t);
+  const db = connect();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const cycles = new CycleRuleRepository(session);
+  const repo = new ExpenseRepository(session);
+  await cycles.initialize(20);
+  const saved = await repo.create(sampleExpense, '2027-02-19');
+  await cycles.scheduleChange(5, '2027-02-19');
+  await cycles.scheduleChange(10, '2027-02-19');
+  await session.close();
+  const second = connect();
+  await initializeDatabase(second);
+  const reopened = new ExpenseRepository(new DatabaseSession(second));
+  assert.deepEqual(await reopened.get(saved.id), saved);
+  assert.equal((await reopened.cycleFor(saved.id)).endInclusive, '2027-02-19');
 });
