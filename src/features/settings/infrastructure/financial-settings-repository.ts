@@ -1,0 +1,127 @@
+import type { DatabaseReader, DatabaseSession } from '../../../core/database/database';
+import { parseFinancialDate } from '../../../core/dates/dates';
+import {
+  type FinancialCycleRule,
+  assertCycleStartDay,
+} from '../../financial-cycles/domain/financial-cycle';
+import { CycleRuleRepository } from '../../financial-cycles/infrastructure/cycle-rule-repository';
+import {
+  DEFAULT_AUTOMATIONS,
+  planSalaryChange,
+  validateAutomations,
+  validateSalaryRules,
+  type AutomationPreferences,
+  type SalaryPreferences,
+  type SalaryRule,
+} from '../domain/financial-settings';
+
+const AUTOMATIONS_KEY = 'financial_automations';
+
+type SalaryRow = {
+  amount_cents: number;
+  receipt_day: number;
+  auto_generate: number;
+  effective_from: string;
+};
+
+async function readSalaryRules(db: DatabaseReader): Promise<readonly SalaryRule[]> {
+  const rows = await db.getAllAsync<SalaryRow>(
+    'SELECT amount_cents, receipt_day, auto_generate, effective_from FROM salary_settings ORDER BY effective_from',
+  );
+  const rules = rows.map((row) => {
+    if (row.auto_generate !== 0 && row.auto_generate !== 1)
+      throw new Error('Automação salarial inválida.');
+    return {
+      amountCents: row.amount_cents,
+      receiptDay: row.receipt_day,
+      autoGenerate: row.auto_generate === 1,
+      effectiveFrom: row.effective_from,
+    };
+  });
+  validateSalaryRules(rules);
+  return rules;
+}
+
+async function readAutomations(db: DatabaseReader): Promise<AutomationPreferences> {
+  const row = await db.getFirstAsync<{ value: string }>(
+    'SELECT value FROM settings WHERE key = ?',
+    AUTOMATIONS_KEY,
+  );
+  if (!row) return { ...DEFAULT_AUTOMATIONS };
+  const value: AutomationPreferences = JSON.parse(row.value);
+  validateAutomations(value);
+  return {
+    autoPayInvoices: value.autoPayInvoices,
+    reserveFixedExpenses: value.reserveFixedExpenses,
+    autoPayFixedExpenses: value.autoPayFixedExpenses,
+  };
+}
+
+export type FinancialSettingsSnapshot = Readonly<{
+  cycleRules: readonly FinancialCycleRule[];
+  salaryRules: readonly SalaryRule[];
+  automations: AutomationPreferences;
+}>;
+
+export class FinancialSettingsRepository {
+  private readonly cycles: CycleRuleRepository;
+
+  constructor(private readonly session: DatabaseSession) {
+    this.cycles = new CycleRuleRepository(session);
+  }
+
+  async load(): Promise<FinancialSettingsSnapshot> {
+    const cycleRules = await this.cycles.list();
+    return this.session.read(async (db) => ({
+      cycleRules,
+      salaryRules: await readSalaryRules(db),
+      automations: await readAutomations(db),
+    }));
+  }
+
+  async saveCycle(day: number, today: string): Promise<readonly FinancialCycleRule[]> {
+    assertCycleStartDay(day);
+    parseFinancialDate(today);
+    const existing = await this.cycles.list();
+    return existing.length === 0
+      ? this.cycles.initialize(day)
+      : this.cycles.scheduleChange(day, today);
+  }
+
+  saveSalary(input: SalaryPreferences, today: string): Promise<readonly SalaryRule[]> {
+    return this.session.transaction(async (db) => {
+      const rules = await readSalaryRules(db);
+      const next = planSalaryChange(rules, input, today);
+      if (next) {
+        await db.runAsync(
+          `INSERT INTO salary_settings (effective_from, amount_cents, receipt_day, auto_generate) VALUES (?, ?, ?, ?)
+          ON CONFLICT(effective_from) DO UPDATE SET amount_cents = excluded.amount_cents, receipt_day = excluded.receipt_day, auto_generate = excluded.auto_generate`,
+          next.effectiveFrom,
+          next.amountCents,
+          next.receiptDay,
+          Number(next.autoGenerate),
+        );
+      }
+      return readSalaryRules(db);
+    });
+  }
+
+  saveAutomations(input: AutomationPreferences): Promise<AutomationPreferences> {
+    validateAutomations(input);
+    const value = {
+      autoPayInvoices: input.autoPayInvoices,
+      reserveFixedExpenses: input.reserveFixedExpenses,
+      autoPayFixedExpenses: input.autoPayFixedExpenses,
+    };
+    return this.session.transaction(async (db) => {
+      await db.runAsync(
+        `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        AUTOMATIONS_KEY,
+        JSON.stringify(value),
+        new Date().toISOString(),
+      );
+      return value;
+    });
+  }
+}

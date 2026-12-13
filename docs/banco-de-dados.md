@@ -14,6 +14,8 @@ Uma falha de inicialização permite tentar novamente, sem excluir o banco.
 `src/core/database/database.ts` contém o catálogo ordenado de migrações.
 `schema_migrations` registra a versão, o nome e o instante de aplicação.
 A versão 1 cria `settings` (chave textual única, valor textual, timestamp).
+A versão 2 cria `financial_cycle_rules` para persistir o dia inicial e as vigências
+das regras dos ciclos; veja [ciclos financeiros](ciclos-financeiros.md).
 Não são criadas preferências ou transações fictícias. As regras financeiras e
 suas tabelas específicas serão implementadas nos commits correspondentes.
 
@@ -21,6 +23,7 @@ suas tabelas específicas serão implementadas nos commits correspondentes.
 | --- | --- |
 | schema_migrations | version (PK), name, applied_at |
 | settings | key (PK), value, updated_at |
+| financial_cycle_rules | id (PK), start_day, effective_from |
 
 A inicialização lê e valida o histórico dentro de uma transação `BEGIN IMMEDIATE`.
 Migrações pendentes e seus registros são aplicados atomicamente. Uma falha reverte
@@ -43,7 +46,8 @@ Em caso de falha de rollback, a sessão deixa de aceitar operações; não apaga
 ## Testes
 
 - `npm run test:database`: integração com SQLite real em arquivos temporários,
-  usando o SQLite nativo do Node.js 22. Os testes usam apenas dados sintéticos.
+  usando o SQLite nativo do Node.js 22 e código TypeScript compilado para
+  `build/database-tests`. Os testes usam apenas dados sintéticos.
 - `npm test`: testes de interface e navegação; o provedor nativo é substituído
   por um mock apenas na suíte de navegação.
 - `npm run check`: formatação, lint, tipos, Jest e integração SQLite.

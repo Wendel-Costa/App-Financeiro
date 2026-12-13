@@ -34,6 +34,20 @@ export const MIGRATIONS: readonly Migration[] = [
       )`,
     ],
   },
+  {
+    version: 2,
+    name: 'financial_cycle_rules',
+    statements: [
+      `CREATE TABLE financial_cycle_rules (
+        id INTEGER PRIMARY KEY,
+        start_day INTEGER NOT NULL CHECK (typeof(start_day) = 'integer' AND start_day BETWEEN 1 AND 31),
+        effective_from TEXT UNIQUE CHECK (effective_from IS NULL OR
+          (length(effective_from) = 10 AND effective_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'))
+      )`,
+      `CREATE UNIQUE INDEX financial_cycle_rules_single_initial
+        ON financial_cycle_rules ((1)) WHERE effective_from IS NULL`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

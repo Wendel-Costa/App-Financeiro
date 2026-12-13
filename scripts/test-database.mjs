@@ -5,7 +5,13 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
-import { DatabaseSession, initializeDatabase, MIGRATIONS } from '../src/core/database/database.ts';
+import { CycleRuleRepository } from '../build/database-tests/features/financial-cycles/infrastructure/cycle-rule-repository.js';
+
+import {
+  DatabaseSession,
+  initializeDatabase,
+  MIGRATIONS,
+} from '../build/database-tests/core/database/database.js';
 
 function open(path) {
   const sqlite = new DatabaseSync(path);
@@ -55,8 +61,8 @@ const put = (db, key, value) =>
     '2026-01-01T00:00:00.000Z',
   );
 
-const secondMigration = {
-  version: 2,
+const nextMigration = {
+  version: MIGRATIONS.length + 1,
   name: 'test_only',
   statements: [
     'CREATE TABLE test_parent (id INTEGER PRIMARY KEY)',
@@ -64,12 +70,15 @@ const secondMigration = {
   ],
 };
 
-test('cria banco vazio, registra versão 1 e habilita WAL e chaves estrangeiras', async (t) => {
+test('cria banco vazio, registra todas as versões e habilita WAL e chaves estrangeiras', async (t) => {
   const db = fixture(t)();
   await initializeDatabase(db);
   assert.equal(await count(db, 'settings'), 0);
-  assert.equal(await count(db, 'schema_migrations'), 1);
-  assert.equal((await db.getFirstAsync('SELECT version FROM schema_migrations')).version, 1);
+  assert.equal(await count(db, 'schema_migrations'), MIGRATIONS.length);
+  assert.equal(
+    (await db.getFirstAsync('SELECT MAX(version) AS version FROM schema_migrations')).version,
+    MIGRATIONS.length,
+  );
   assert.equal((await db.getFirstAsync('PRAGMA journal_mode')).journal_mode, 'wal');
   assert.equal((await db.getFirstAsync('PRAGMA foreign_keys')).foreign_keys, 1);
 });
@@ -82,7 +91,7 @@ test('reabertura preserva dados e não repete migrações', async (t) => {
   await first.closeAsync();
   const second = connect();
   await initializeDatabase(second);
-  assert.equal(await count(second, 'schema_migrations'), 1);
+  assert.equal(await count(second, 'schema_migrations'), MIGRATIONS.length);
   assert.equal(
     (await second.getFirstAsync('SELECT value FROM settings WHERE key = ?', 'example')).value,
     'value',
@@ -93,8 +102,8 @@ test('migração incremental preserva registros existentes e mantém integridade
   const db = fixture(t)();
   await initializeDatabase(db);
   await put(db, 'example', 'value');
-  await initializeDatabase(db, [...MIGRATIONS, secondMigration]);
-  assert.equal(await count(db, 'schema_migrations'), 2);
+  await initializeDatabase(db, [...MIGRATIONS, nextMigration]);
+  assert.equal(await count(db, 'schema_migrations'), MIGRATIONS.length + 1);
   assert.equal(await count(db, 'settings'), 1);
   const session = new DatabaseSession(db);
   await assert.rejects(
@@ -112,13 +121,13 @@ test('migração inválida reverte DDL e preserva versão anterior', async (t) =
     initializeDatabase(db, [
       ...MIGRATIONS,
       {
-        version: 2,
+        version: MIGRATIONS.length + 1,
         name: 'broken',
         statements: ['CREATE TABLE partial (id INTEGER PRIMARY KEY)', 'INVALID SQL'],
       },
     ]),
   );
-  assert.equal(await count(db, 'schema_migrations'), 1);
+  assert.equal(await count(db, 'schema_migrations'), MIGRATIONS.length);
   assert.equal(await count(db, 'settings'), 1);
   assert.equal(
     await db.getFirstAsync("SELECT name FROM sqlite_master WHERE name = 'partial'"),
@@ -128,15 +137,15 @@ test('migração inválida reverte DDL e preserva versão anterior', async (t) =
 
 test('impede abertura de banco com versão mais nova', async (t) => {
   const db = fixture(t)();
-  await initializeDatabase(db, [...MIGRATIONS, secondMigration]);
+  await initializeDatabase(db, [...MIGRATIONS, nextMigration]);
   await assert.rejects(initializeDatabase(db), /Histórico de migrações incompatível/);
-  assert.equal(await count(db, 'schema_migrations'), 2);
+  assert.equal(await count(db, 'schema_migrations'), MIGRATIONS.length + 1);
 });
 
 test('rejeita sequência de migração com lacuna', async (t) => {
   const db = fixture(t)();
   await assert.rejects(
-    initializeDatabase(db, [{ ...secondMigration, version: 3 }]),
+    initializeDatabase(db, [{ ...nextMigration, version: 3 }]),
     /Sequência de migrações inválida/,
   );
   assert.equal(
@@ -199,4 +208,90 @@ test('fila serializa operações e encerra a conexão depois das operações pen
     session.read((reader) => count(reader, 'settings')),
     /encerrada/,
   );
+});
+
+test('migração real de v1 para v2 preserva preferências existentes', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db, MIGRATIONS.slice(0, 1));
+  await put(db, 'example', 'value');
+  await initializeDatabase(db);
+  assert.equal(await count(db, 'financial_cycle_rules'), 0);
+  assert.equal(await count(db, 'schema_migrations'), MIGRATIONS.length);
+  assert.equal(
+    (await db.getFirstAsync('SELECT value FROM settings WHERE key = ?', 'example')).value,
+    'value',
+  );
+});
+
+test('repositório inicia uma única regra, mesmo com chamadas concorrentes', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const repo = new CycleRuleRepository(new DatabaseSession(db));
+  assert.deepEqual(await repo.list(), []);
+  await assert.rejects(repo.resolve('2027-01-01'));
+  const results = await Promise.all([repo.initialize(20), repo.initialize(5)]);
+  assert.deepEqual(results, [
+    [{ startDay: 20, effectiveFrom: null }],
+    [{ startDay: 20, effectiveFrom: null }],
+  ]);
+  assert.equal(await count(db, 'financial_cycle_rules'), 1);
+});
+
+test('mudança programada persiste após reabertura e preserva ciclos históricos', async (t) => {
+  const connect = fixture(t);
+  const first = connect();
+  await initializeDatabase(first);
+  const session = new DatabaseSession(first);
+  const repo = new CycleRuleRepository(session);
+  await repo.initialize(20);
+  const before = await repo.resolve('2027-02-10');
+  await repo.scheduleChange(5, '2027-02-10');
+  await session.close();
+  const second = connect();
+  await initializeDatabase(second);
+  const reopened = new CycleRuleRepository(new DatabaseSession(second));
+  assert.deepEqual(await reopened.resolve('2027-02-10'), before);
+  assert.equal((await reopened.resolve('2027-02-20')).endExclusive, '2027-03-05');
+  assert.equal((await reopened.resolve('2027-03-05')).start, '2027-03-05');
+  assert.equal((await reopened.list()).length, 2);
+});
+
+test('mudança repetida ou inválida não grava registros extras', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const repo = new CycleRuleRepository(new DatabaseSession(db));
+  await repo.initialize(20);
+  await repo.scheduleChange(20, '2027-01-01');
+  assert.equal(await count(db, 'financial_cycle_rules'), 1);
+  await assert.rejects(repo.scheduleChange(32, '2027-01-01'));
+  await repo.scheduleChange(5, '2027-01-01');
+  await assert.rejects(repo.scheduleChange(10, '2027-01-02'), /programada/);
+  assert.equal(await count(db, 'financial_cycle_rules'), 2);
+});
+
+test('SQLite rejeita dia inválido e segunda regra inicial', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  await db.runAsync(
+    'INSERT INTO financial_cycle_rules (start_day, effective_from) VALUES (?, ?)',
+    20,
+    null,
+  );
+  await assert.rejects(
+    db.runAsync(
+      'INSERT INTO financial_cycle_rules (start_day, effective_from) VALUES (?, ?)',
+      5,
+      null,
+    ),
+    /UNIQUE/,
+  );
+  await assert.rejects(
+    db.runAsync(
+      'INSERT INTO financial_cycle_rules (start_day, effective_from) VALUES (?, ?)',
+      32,
+      '2027-01-20',
+    ),
+    /CHECK/,
+  );
+  assert.equal(await count(db, 'financial_cycle_rules'), 1);
 });
