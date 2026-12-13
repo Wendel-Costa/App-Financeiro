@@ -65,3 +65,9 @@ com registros reais do aplicativo será realizado após implementar o primeiro C
 ## Atualização C09 — versão 3
 
 A migração `salary_settings` cria regras salariais com `effective_from` único, `amount_cents` inteiro positivo, `receipt_day` entre 1 e 31 e `auto_generate` booleano representado por 0 ou 1. As preferências gerais de automação são persistidas na tabela `settings` com chave `financial_automations`. A migração preserva as tabelas e registros anteriores. Consulte `configuracoes-financeiras.md` para a política de vigência.
+
+## Atualização C10 — versão 4
+
+A migração `categories` cria `categories(id, name, name_key, archived)`, com
+identificador estável, chave de nome normalizada única e arquivamento lógico.
+Insere as cinco categorias iniciais somente na migração. Veja [categorias](categorias.md).

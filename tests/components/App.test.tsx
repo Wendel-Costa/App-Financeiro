@@ -10,6 +10,7 @@ import FixedExpensesRoute from '../../src/app/(tabs)/gastos-fixos';
 import CreditRoute from '../../src/app/(tabs)/credito';
 import InvestmentsRoute from '../../src/app/(tabs)/investimentos';
 import SettingsRoute from '../../src/app/configuracoes';
+import CategoriesRoute from '../../src/app/categorias';
 import appConfig from '../../app.json';
 
 // Navigation is tested independently from the native SQLite bridge.
@@ -38,6 +39,20 @@ jest.mock('../../src/features/settings/infrastructure/financial-settings-reposit
   },
 }));
 
+jest.mock('../../src/features/categories/infrastructure/category-repository', () => ({
+  CategoryRepository: class {
+    async list() {
+      return [{ id: '1', name: 'Alimentação', archived: false }];
+    }
+    async create(name: string) {
+      return { id: '2', name, archived: false };
+    }
+    async setArchived(id: string, archived: boolean) {
+      return { id, name: 'Alimentação', archived };
+    }
+  },
+}));
+
 const routes = {
   _layout: RootLayout,
   '(tabs)/_layout': TabLayout,
@@ -47,6 +62,7 @@ const routes = {
   '(tabs)/credito': CreditRoute,
   '(tabs)/investimentos': InvestmentsRoute,
   configuracoes: SettingsRoute,
+  categorias: CategoriesRoute,
 };
 
 describe('Navegação principal', () => {
@@ -112,5 +128,30 @@ describe('Configurações financeiras', () => {
     expect(
       await screen.findByText('O dia de início do ciclo deve ser um inteiro de 1 a 31.'),
     ).toBeOnTheScreen();
+  });
+});
+
+describe('Gerenciamento de categorias', () => {
+  it('abre categorias a partir das configurações', async () => {
+    await renderRouter(routes, { initialUrl: '/configuracoes' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Gerenciar categorias' }));
+    await waitFor(() => expect(screen).toHavePathname('/categorias'));
+    expect(await screen.findByText('Alimentação')).toBeOnTheScreen();
+  });
+
+  it('cria categoria e atualiza a lista', async () => {
+    await renderRouter(routes, { initialUrl: '/categorias' });
+    const input = await screen.findByLabelText('Nome da categoria');
+    await fireEvent.changeText(input, 'Faculdade');
+    await fireEvent.press(screen.getByRole('button', { name: 'Criar categoria' }));
+    expect(await screen.findByText('Categoria criada.')).toBeOnTheScreen();
+    expect(screen.getByText('Faculdade')).toBeOnTheScreen();
+  });
+
+  it('arquiva categoria e disponibiliza reativação', async () => {
+    await renderRouter(routes, { initialUrl: '/categorias' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Arquivar Alimentação' }));
+    expect(await screen.findByText('Categoria arquivada.')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Reativar Alimentação' })).toBeOnTheScreen();
   });
 });

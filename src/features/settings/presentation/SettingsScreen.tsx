@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Switch, TextInput, View } from 'react-native';
 
@@ -83,6 +84,7 @@ function Toggle({
 }
 
 export default function SettingsScreen() {
+  const router = useRouter();
   const session = useDatabase();
   const repository = useMemo(() => new FinancialSettingsRepository(session), [session]);
   const [snapshot, setSnapshot] = useState<FinancialSettingsSnapshot | null>(null);
@@ -334,6 +336,11 @@ export default function SettingsScreen() {
           ) : null}
         </>
       )}
+      <AppCard style={styles.card}>
+        <AppText variant="heading">Categorias</AppText>
+        <AppText tone="secondary">Organize as categorias dos seus gastos.</AppText>
+        <AppButton title="Gerenciar categorias" onPress={() => router.push('/categorias')} />
+      </AppCard>
       <AppCard style={styles.card}>
         <AppText variant="heading">Privacidade</AppText>
         <AppText tone="secondary">

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
+import { CategoryRepository } from '../build/database-tests/features/categories/infrastructure/category-repository.js';
 import { FinancialSettingsRepository } from '../build/database-tests/features/settings/infrastructure/financial-settings-repository.js';
 
 import { CycleRuleRepository } from '../build/database-tests/features/financial-cycles/infrastructure/cycle-rule-repository.js';
@@ -309,7 +310,7 @@ test('migração v2 para v3 preserva a regra de ciclo e as preferências', async
   assert.equal(result.cycleRules[0].startDay, 25);
   assert.deepEqual(result.salaryRules, []);
   assert.equal(await count(db, 'settings'), 1);
-  assert.equal(await count(db, 'schema_migrations'), 3);
+  assert.equal(await count(db, 'schema_migrations'), MIGRATIONS.length);
 });
 
 test('configurações vazias possuem sugestões e não geram registros', async (t) => {
@@ -381,4 +382,98 @@ test('configuração inválida não altera dados existentes', async (t) => {
     /CHECK/,
   );
   assert.deepEqual(await repo.load(), before);
+});
+
+test('migração v3 para v4 cria somente as cinco categorias padrão e preserva configurações', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db, MIGRATIONS.slice(0, 3));
+  await put(db, 'example', 'value');
+  await initializeDatabase(db);
+  const repo = new CategoryRepository(new DatabaseSession(db));
+  assert.deepEqual((await repo.list()).map((c) => c.name).sort(), [
+    'Alimentação',
+    'Compras',
+    'Lazer',
+    'Saúde',
+    'Transporte',
+  ]);
+  assert.equal(await count(db, 'settings'), 1);
+  assert.equal(await count(db, 'schema_migrations'), MIGRATIONS.length);
+});
+
+test('cria categoria com UUID, normaliza espaços e impede duplicatas', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const repo = new CategoryRepository(new DatabaseSession(db));
+  const category = await repo.create('  Ensino   Superior ');
+  assert.match(
+    category.id,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+  assert.equal(category.name, 'Ensino Superior');
+  await assert.rejects(repo.create('ENSINO superior'), /Já existe/);
+  await assert.rejects(repo.create('   '), /nome/);
+  await assert.rejects(repo.create('SAU\u0301DE'), /Já existe/);
+  assert.equal((await repo.list()).length, 6);
+});
+
+test('edição mantém o identificador e rejeita conflito com outra categoria', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const repo = new CategoryRepository(new DatabaseSession(db));
+  const item = await repo.create('Faculdade');
+  assert.deepEqual(await repo.rename(item.id, 'FACULDADE'), { ...item, name: 'FACULDADE' });
+  await assert.rejects(repo.rename(item.id, 'Compras'), /Já existe/);
+  await assert.rejects(repo.rename('missing', 'Outro'), /não encontrada/);
+  assert.equal((await repo.list()).find((c) => c.id === item.id).name, 'FACULDADE');
+});
+
+test('arquivamento preserva identificador e referências; reativação restaura seleção', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const repo = new CategoryRepository(new DatabaseSession(db));
+  const item = await repo.create('Faculdade');
+  await db.execAsync(
+    'CREATE TABLE test_expense (category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE RESTRICT)',
+  );
+  await db.runAsync('INSERT INTO test_expense VALUES (?)', item.id);
+  await repo.setArchived(item.id, true);
+  assert.equal(
+    (await repo.list()).some((c) => c.id === item.id),
+    false,
+  );
+  assert.equal((await repo.list(true)).find((c) => c.id === item.id).archived, true);
+  await assert.rejects(repo.create('FACULDADE'), /Já existe/);
+  await assert.rejects(db.runAsync('DELETE FROM categories WHERE id = ?', item.id), /FOREIGN KEY/);
+  assert.equal(await count(db, 'test_expense'), 1);
+  assert.deepEqual(await repo.setArchived(item.id, false), item);
+  assert.equal(
+    (await repo.list()).some((c) => c.id === item.id),
+    true,
+  );
+});
+
+test('categorias persistem após reabertura sem recriar padrões arquivados', async (t) => {
+  const connect = fixture(t);
+  const db = connect();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const repo = new CategoryRepository(session);
+  const first = (await repo.list())[0];
+  await repo.setArchived(first.id, true);
+  await repo.create('Faculdade');
+  const expected = await repo.list(true);
+  await session.close();
+  const second = connect();
+  await initializeDatabase(second);
+  assert.deepEqual(await new CategoryRepository(new DatabaseSession(second)).list(true), expected);
+});
+
+test('cadastros concorrentes de nomes equivalentes criam somente uma categoria', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const repo = new CategoryRepository(new DatabaseSession(db));
+  const results = await Promise.allSettled([repo.create('Faculdade'), repo.create(' FACULDADE ')]);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.equal((await repo.list()).length, 6);
 });
