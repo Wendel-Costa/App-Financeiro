@@ -12,6 +12,7 @@ import InvestmentsRoute from '../../src/app/(tabs)/investimentos';
 import SettingsRoute from '../../src/app/configuracoes';
 import CategoriesRoute from '../../src/app/categorias';
 import AccountsRoute from '../../src/app/contas';
+import IncomeRoute from '../../src/app/entradas';
 import appConfig from '../../app.json';
 
 // Navigation is tested independently from the native SQLite bridge.
@@ -71,6 +72,27 @@ jest.mock('../../src/features/accounts/infrastructure/account-repository', () =>
   },
 }));
 
+jest.mock('../../src/features/income/infrastructure/income-repository', () => ({
+  IncomeRepository: class {
+    async reconcileSalary() {
+      return 0;
+    }
+    async list() {
+      return [];
+    }
+    async opening() {
+      return null;
+    }
+  },
+}));
+jest.mock('../../src/features/financial-cycles/infrastructure/cycle-rule-repository', () => ({
+  CycleRuleRepository: class {
+    async list() {
+      return [];
+    }
+  },
+}));
+
 const routes = {
   _layout: RootLayout,
   '(tabs)/_layout': TabLayout,
@@ -82,6 +104,7 @@ const routes = {
   configuracoes: SettingsRoute,
   categorias: CategoriesRoute,
   contas: AccountsRoute,
+  entradas: IncomeRoute,
 };
 
 describe('Navegação principal', () => {
@@ -193,7 +216,7 @@ describe('Interface compacta', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Editar Alimentação' }));
     expect(screen.queryByText('Alimentação')).toBeNull();
     await fireEvent.changeText(screen.getByLabelText('Nome da categoria'), 'Mercado');
-    await fireEvent.press(screen.getByRole('button', { name: 'Salvar alteração' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
     expect(await screen.findByText('Mercado')).toBeOnTheScreen();
     expect(screen.queryByLabelText('Nome da categoria')).toBeNull();
   });
@@ -232,5 +255,18 @@ describe('Interface compacta', () => {
     await fireEvent.changeText(screen.getByLabelText('Nome da conta'), 'Banco exemplo');
     await fireEvent.press(screen.getByRole('button', { name: 'Criar conta' }));
     expect(await screen.findByText('Banco exemplo')).toBeOnTheScreen();
+  });
+});
+
+describe('Entradas', () => {
+  it('abre entradas pela Home e mantém histórico inicialmente vazio', async () => {
+    await renderRouter(routes);
+    await fireEvent.press(screen.getByRole('button', { name: '+ Registrar entrada' }));
+    await waitFor(() => expect(screen).toHavePathname('/entradas'));
+    expect(await screen.findByText('Nenhuma entrada.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: '+ Nova entrada' }));
+    expect(screen.getByLabelText('Valor (R$)')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByLabelText('Valor (R$)')).toBeNull();
   });
 });

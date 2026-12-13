@@ -22,11 +22,12 @@ type SalaryRow = {
   receipt_day: number;
   auto_generate: number;
   effective_from: string;
+  account_id: string | null;
 };
 
-async function readSalaryRules(db: DatabaseReader): Promise<readonly SalaryRule[]> {
+export async function readSalaryRules(db: DatabaseReader): Promise<readonly SalaryRule[]> {
   const rows = await db.getAllAsync<SalaryRow>(
-    'SELECT amount_cents, receipt_day, auto_generate, effective_from FROM salary_settings ORDER BY effective_from',
+    'SELECT amount_cents, receipt_day, auto_generate, effective_from, account_id FROM salary_settings ORDER BY effective_from',
   );
   const rules = rows.map((row) => {
     if (row.auto_generate !== 0 && row.auto_generate !== 1)
@@ -36,6 +37,7 @@ async function readSalaryRules(db: DatabaseReader): Promise<readonly SalaryRule[
       receiptDay: row.receipt_day,
       autoGenerate: row.auto_generate === 1,
       effectiveFrom: row.effective_from,
+      ...(row.account_id ? { accountId: row.account_id } : {}),
     };
   });
   validateSalaryRules(rules);
@@ -93,13 +95,21 @@ export class FinancialSettingsRepository {
       const rules = await readSalaryRules(db);
       const next = planSalaryChange(rules, input, today);
       if (next) {
+        if (next.accountId && next.accountId !== rules[rules.length - 1]?.accountId) {
+          const account = await db.getFirstAsync<{ archived: number }>(
+            'SELECT archived FROM accounts WHERE id = ?',
+            next.accountId,
+          );
+          if (!account || account.archived) throw new Error('Selecione uma conta ativa.');
+        }
         await db.runAsync(
-          `INSERT INTO salary_settings (effective_from, amount_cents, receipt_day, auto_generate) VALUES (?, ?, ?, ?)
-          ON CONFLICT(effective_from) DO UPDATE SET amount_cents = excluded.amount_cents, receipt_day = excluded.receipt_day, auto_generate = excluded.auto_generate`,
+          `INSERT INTO salary_settings (effective_from, amount_cents, receipt_day, auto_generate, account_id) VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(effective_from) DO UPDATE SET amount_cents = excluded.amount_cents, receipt_day = excluded.receipt_day, auto_generate = excluded.auto_generate, account_id = excluded.account_id`,
           next.effectiveFrom,
           next.amountCents,
           next.receiptDay,
           Number(next.autoGenerate),
+          next.accountId ?? null,
         );
       }
       return readSalaryRules(db);

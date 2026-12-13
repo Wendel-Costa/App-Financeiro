@@ -91,6 +91,35 @@ export const MIGRATIONS: readonly Migration[] = [
       )`,
     ],
   },
+  {
+    version: 6,
+    name: 'income_and_opening_balance',
+    statements: [
+      `ALTER TABLE salary_settings ADD COLUMN account_id TEXT REFERENCES accounts(id)`,
+      `CREATE TABLE opening_balance (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        start_date TEXT NOT NULL CHECK (length(start_date) = 10),
+        amount_cents INTEGER NOT NULL CHECK (typeof(amount_cents) = 'integer' AND amount_cents BETWEEN -9007199254740991 AND 9007199254740991),
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE income (
+        id TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 36),
+        date TEXT NOT NULL CHECK (length(date) = 10),
+        kind TEXT NOT NULL CHECK (kind IN ('salary','freelance','extra','reimbursement','bonus','other')),
+        description TEXT NOT NULL CHECK (length(description) BETWEEN 1 AND 160),
+        amount_cents INTEGER NOT NULL CHECK (typeof(amount_cents) = 'integer' AND amount_cents BETWEEN 1 AND 9007199254740991),
+        account_id TEXT REFERENCES accounts(id),
+        salary_month TEXT UNIQUE CHECK (salary_month IS NULL OR length(salary_month) = 7),
+        origin TEXT NOT NULL CHECK (origin IN ('manual','automatic')),
+        cancelled INTEGER NOT NULL DEFAULT 0 CHECK (cancelled IN (0,1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK ((kind = 'salary' AND salary_month IS NOT NULL) OR (kind <> 'salary' AND salary_month IS NULL)),
+        CHECK (origin <> 'automatic' OR kind = 'salary')
+      )`,
+      `CREATE INDEX income_date ON income(cancelled, date, id)`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

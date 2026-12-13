@@ -4,6 +4,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { colors, dimensions, radius, spacing } from '../../theme';
 import { AppButton } from './AppButton';
+import { CompactAction } from './CompactAction';
 import { AppCard } from './AppCard';
 import { AppText } from './AppText';
 import { ScreenContainer } from './ScreenContainer';
@@ -122,27 +123,19 @@ export function NamedRecordsScreen({ repository, kind }: Props) {
           style={styles.input}
         />
         <View style={styles.formActions}>
-          <View style={styles.action}>
-            <AppButton
-              title={item ? 'Salvar alteração' : `Criar ${kind}`}
-              disabled={busy || (item !== undefined && item.name === name)}
-              onPress={() => {
-                void mutate(
-                  () => (item ? repository.rename(item.id, name) : repository.create(name)),
-                  `${capital} ${item ? 'atualizada' : 'criada'}.`,
-                  true,
-                );
-              }}
-            />
-          </View>
-          <View style={styles.action}>
-            <AppButton
-              title={item ? 'Cancelar edição' : 'Cancelar'}
-              variant="secondary"
-              disabled={busy}
-              onPress={cancel}
-            />
-          </View>
+          <CompactAction
+            accent
+            title={item ? 'Salvar' : `Criar ${kind}`}
+            disabled={busy || (item !== undefined && item.name === name)}
+            onPress={() => {
+              void mutate(
+                () => (item ? repository.rename(item.id, name) : repository.create(name)),
+                `${capital} ${item ? 'atualizada' : 'criada'}.`,
+                true,
+              );
+            }}
+          />
+          <CompactAction title="Cancelar" disabled={busy} onPress={cancel} />
         </View>
         {message?.error ? (
           <AppText tone="error" accessibilityLiveRegion="polite">
@@ -177,7 +170,8 @@ export function NamedRecordsScreen({ repository, kind }: Props) {
           {form?.mode === 'new' ? (
             <AppCard style={styles.compact}>{editor()}</AppCard>
           ) : (
-            <AppButton
+            <CompactAction
+              accent
               title={`Nova ${kind}`}
               disabled={busy || form !== null}
               onPress={() => {
@@ -273,7 +267,6 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.5 },
   editor: { gap: spacing.sm, padding: spacing.xs },
   formActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  action: { flex: 1, minWidth: 120 },
   input: {
     minHeight: dimensions.minimumTouchTarget,
     borderWidth: 1,

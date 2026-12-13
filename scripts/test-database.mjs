@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
+import { IncomeRepository } from '../build/database-tests/features/income/infrastructure/income-repository.js';
 import { AccountRepository } from '../build/database-tests/features/accounts/infrastructure/account-repository.js';
 import { CategoryRepository } from '../build/database-tests/features/categories/infrastructure/category-repository.js';
 import { FinancialSettingsRepository } from '../build/database-tests/features/settings/infrastructure/financial-settings-repository.js';
@@ -488,7 +489,7 @@ test('migração v4 para v5 cria contas vazias e preserva categorias', async (t)
   await initializeDatabase(db);
   assert.deepEqual(await new AccountRepository(session).list(true), []);
   assert.equal(await count(db, 'settings'), 1);
-  assert.equal(await count(db, 'schema_migrations'), 5);
+  assert.equal(await count(db, 'schema_migrations'), MIGRATIONS.length);
   assert.equal(
     (await new CategoryRepository(session).list()).find((c) => c.id === category.id).name,
     'Faculdade',
@@ -555,4 +556,170 @@ test('contas concorrentes com mesmo nome não duplicam', async (t) => {
   ]);
   assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
   assert.equal((await repo.list()).length, 1);
+});
+
+test('migração v5 para v6 preserva salário e contas sem inventar entradas', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db, MIGRATIONS.slice(0, 5));
+  await db.runAsync(
+    'INSERT INTO salary_settings (effective_from,amount_cents,receipt_day,auto_generate) VALUES (?,?,?,?)',
+    '2027-01-01',
+    300000,
+    20,
+    1,
+  );
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  assert.equal(
+    (await new FinancialSettingsRepository(session).load()).salaryRules[0].amountCents,
+    300000,
+  );
+  assert.equal(await new IncomeRepository(session).opening(), null);
+  assert.equal(await count(db, 'income'), 0);
+});
+
+test('saldo inicial único aceita déficit e não muda a data de início', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const repo = new IncomeRepository(new DatabaseSession(db));
+  await repo.saveOpening({ startDate: '2027-01-01', amountCents: -500 }, '2027-01-31');
+  await repo.saveOpening({ startDate: '2027-01-01', amountCents: 1000 }, '2027-01-31');
+  await assert.rejects(
+    repo.saveOpening({ startDate: '2027-01-02', amountCents: 1000 }, '2027-01-31'),
+  );
+  assert.deepEqual(await repo.opening(), { startDate: '2027-01-01', amountCents: 1000 });
+  assert.equal(await count(db, 'income'), 0);
+});
+
+test('salário automático espera saldo inicial e vencimento; não gera antes do início', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const repo = new IncomeRepository(session);
+  await new FinancialSettingsRepository(session).saveSalary(
+    { amountCents: 300000, receiptDay: 20, autoGenerate: true },
+    '2027-01-01',
+  );
+  assert.equal(await repo.reconcileSalary('2027-01-21'), 0);
+  await repo.saveOpening({ startDate: '2027-01-21', amountCents: 50000 }, '2027-01-21');
+  assert.equal(await repo.reconcileSalary('2027-02-19'), 0);
+  assert.equal(await repo.reconcileSalary('2027-02-20'), 1);
+  assert.equal(await repo.reconcileSalary('2027-02-20'), 0);
+  assert.equal((await repo.list())[0].salaryMonth, '2027-02');
+});
+
+test('reconciliação concorrente, reabertura e regras salariais históricas', async (t) => {
+  const connect = fixture(t);
+  const db = connect();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const repo = new IncomeRepository(session);
+  const settings = new FinancialSettingsRepository(session);
+  await repo.saveOpening({ startDate: '2027-01-01', amountCents: 0 }, '2027-01-01');
+  await settings.saveSalary(
+    { amountCents: 300000, receiptDay: 31, autoGenerate: true },
+    '2027-01-01',
+  );
+  await settings.saveSalary(
+    { amountCents: 400000, receiptDay: 31, autoGenerate: true },
+    '2027-02-01',
+  );
+  const counts = await Promise.all([
+    repo.reconcileSalary('2027-02-28'),
+    repo.reconcileSalary('2027-02-28'),
+  ]);
+  assert.equal(
+    counts.reduce((a, b) => a + b, 0),
+    2,
+  );
+  await session.close();
+  const second = connect();
+  await initializeDatabase(second);
+  const reopened = new IncomeRepository(new DatabaseSession(second));
+  assert.equal(await reopened.reconcileSalary('2027-02-28'), 0);
+  assert.deepEqual(
+    (await reopened.list()).map((r) => [r.date, r.amountCents]),
+    [
+      ['2027-02-28', 400000],
+      ['2027-01-31', 300000],
+    ],
+  );
+});
+
+test('salário corrigido e cancelado não reaparece; restauração explícita preserva identidade', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const repo = new IncomeRepository(session);
+  await repo.saveOpening({ startDate: '2027-01-01', amountCents: 0 }, '2027-01-01');
+  await new FinancialSettingsRepository(session).saveSalary(
+    { amountCents: 300000, receiptDay: 20, autoGenerate: true },
+    '2027-01-01',
+  );
+  await repo.reconcileSalary('2027-01-20');
+  const old = (await repo.list())[0];
+  const corrected = await repo.edit(
+    old.id,
+    { ...old, amountCents: 290000, date: '2027-01-21' },
+    '2027-01-21',
+  );
+  assert.equal(corrected.amountCents, 290000);
+  assert.equal(await repo.reconcileSalary('2027-01-22'), 0);
+  await repo.cancel(old.id);
+  assert.equal(await repo.reconcileSalary('2027-01-22'), 0);
+  assert.deepEqual(await repo.list(), []);
+  const restored = await repo.create({ ...old, amountCents: 280000 }, '2027-01-22');
+  assert.equal(restored.id, old.id);
+  assert.equal(restored.origin, 'manual');
+});
+
+test('entrada manual salarial bloqueia duplicata e renda extra aceita conta ativa', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const repo = new IncomeRepository(session);
+  const accounts = new AccountRepository(session);
+  const account = await accounts.create('Banco');
+  const input = {
+    date: '2027-01-20',
+    kind: 'salary',
+    description: '',
+    amountCents: 300000,
+    accountId: account.id,
+  };
+  const manual = await repo.create(input, '2027-01-21');
+  assert.equal(manual.description, 'Salário');
+  await assert.rejects(repo.create(input, '2027-01-21'), /Já existe/);
+  await repo.saveOpening({ startDate: '2027-01-01', amountCents: 0 }, '2027-01-21');
+  await new FinancialSettingsRepository(session).saveSalary(
+    { amountCents: 300000, receiptDay: 20, autoGenerate: true, accountId: account.id },
+    '2027-01-01',
+  );
+  assert.equal(await repo.reconcileSalary('2027-01-21'), 0);
+  const extra = await repo.create({ ...input, kind: 'extra' }, '2027-01-21');
+  assert.equal(extra.accountId, account.id);
+  await accounts.setArchived(account.id, true);
+  await assert.rejects(repo.create({ ...input, kind: 'extra' }, '2027-01-21'), /conta ativa/);
+  assert.equal(
+    (await repo.edit(extra.id, { ...extra, amountCents: 100 }, '2027-01-21')).accountId,
+    account.id,
+  );
+});
+
+test('conta salarial é versionada e vinculada a novas entradas automáticas', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const repo = new IncomeRepository(session);
+  const settings = new FinancialSettingsRepository(session);
+  const account = await new AccountRepository(session).create('Banco');
+  await repo.saveOpening({ startDate: '2027-01-01', amountCents: 0 }, '2027-01-01');
+  const salary = { amountCents: 300000, receiptDay: 20, autoGenerate: true };
+  await settings.saveSalary(salary, '2027-01-01');
+  await settings.saveSalary({ ...salary, accountId: account.id }, '2027-01-21');
+  await repo.reconcileSalary('2027-02-20');
+  assert.deepEqual(
+    (await repo.list()).map((r) => r.accountId),
+    [account.id, null],
+  );
 });

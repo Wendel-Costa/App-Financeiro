@@ -1,10 +1,12 @@
 import { openDatabaseAsync } from 'expo-sqlite';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
 
 import { AppButton } from '../../shared/components/AppButton';
 import { AppText } from '../../shared/components/AppText';
 import { colors, dimensions, spacing } from '../../theme';
+import { todayLocal } from '../dates/dates';
+import { IncomeRepository } from '../../features/income/infrastructure/income-repository';
 import { DATABASE_NAME, DatabaseSession, initializeDatabase } from './database';
 
 const DatabaseContext = createContext<DatabaseSession | null>(null);
@@ -50,6 +52,34 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
       }
     };
   }, [attempt]);
+
+  useEffect(() => {
+    if (state.status !== 'ready') return;
+    const repo = new IncomeRepository(state.session);
+    let running = false;
+    const reconcile = () => {
+      if (running) return;
+      running = true;
+      // The entries screen also reconciles and displays failures. Retry on resume.
+      void repo
+        .reconcileSalary(todayLocal())
+        .catch(() => undefined)
+        .finally(() => {
+          running = false;
+        });
+    };
+    reconcile();
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') reconcile();
+    });
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') reconcile();
+    }, 60000);
+    return () => {
+      subscription.remove();
+      clearInterval(timer);
+    };
+  }, [state]);
 
   if (state.status === 'loading') {
     return (

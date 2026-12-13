@@ -2,6 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText, BrandLogo, ScreenContainer } from '../../../shared/components';
+import { CompactAction } from '../../../shared/components/CompactAction';
 import { APP_INFO } from '../../../shared/constants/app-info';
 import { colors, dimensions, radius, spacing } from '../../../theme';
 
@@ -24,9 +25,7 @@ export default function HomeScreen() {
         </Pressable>
       </View>
       <AppText variant="heading">Visão geral</AppText>
-      <AppText variant="caption" tone="secondary">
-        Em desenvolvimento
-      </AppText>
+      <CompactAction title="+ Registrar entrada" accent onPress={() => router.push('/entradas')} />
     </ScreenContainer>
   );
 }

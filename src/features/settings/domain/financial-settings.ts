@@ -6,6 +6,7 @@ export type SalaryPreferences = Readonly<{
   amountCents: number;
   receiptDay: number;
   autoGenerate: boolean;
+  accountId?: string;
 }>;
 
 export type SalaryRule = SalaryPreferences & Readonly<{ effectiveFrom: string }>;
@@ -32,6 +33,11 @@ export function parseDayInput(input: string): number {
 export function validateSalary(input: SalaryPreferences): void {
   requirePositiveCents(input.amountCents);
   assertCycleStartDay(input.receiptDay);
+  if (
+    input.accountId !== undefined &&
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.accountId)
+  )
+    throw new Error('Conta inválida.');
   if (typeof input.autoGenerate !== 'boolean') throw new Error('Preferência salarial inválida.');
 }
 
@@ -82,7 +88,8 @@ export function planSalaryChange(
     last &&
     last.amountCents === input.amountCents &&
     last.receiptDay === input.receiptDay &&
-    last.autoGenerate === input.autoGenerate
+    last.autoGenerate === input.autoGenerate &&
+    last.accountId === input.accountId
   )
     return null;
   return { ...input, effectiveFrom: last ? addDays(date, 1) : date };

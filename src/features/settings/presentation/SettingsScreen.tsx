@@ -1,7 +1,12 @@
-import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
 
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { CompactAction } from '../../../shared/components/CompactAction';
+import { AccountChoice } from '../../../shared/components/AccountChoice';
+import { AccountRepository } from '../../accounts/infrastructure/account-repository';
+import type { Account } from '../../accounts/domain/account';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
 import { formatDateBR, todayLocal } from '../../../core/dates/dates';
 import { formatBRL } from '../../../core/money/money';
@@ -84,6 +89,10 @@ export default function SettingsScreen() {
   const router = useRouter();
   const session = useDatabase();
   const repository = useMemo(() => new FinancialSettingsRepository(session), [session]);
+  const accountRepo = useMemo(() => new AccountRepository(session), [session]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accountError, setAccountError] = useState(false);
+  const [salaryAccount, setSalaryAccount] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<FinancialSettingsSnapshot | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [loadError, setLoadError] = useState(false);
@@ -96,6 +105,26 @@ export default function SettingsScreen() {
   const busyRef = useRef(false);
   const [message, setMessage] = useState<{ section: Section; text: string; error: boolean } | null>(
     null,
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      accountRepo
+        .list(true)
+        .then((result) => {
+          if (active) {
+            setAccounts(result);
+            setAccountError(false);
+          }
+        })
+        .catch(() => {
+          if (active) setAccountError(true);
+        });
+      return () => {
+        active = false;
+      };
+    }, [accountRepo]),
   );
 
   useEffect(() => {
@@ -111,6 +140,7 @@ export default function SettingsScreen() {
         setSalaryAmount(salary ? formatBRL(salary.amountCents).replace('R$ ', '') : '');
         setSalaryDay(String(salary?.receiptDay ?? 20));
         setSalaryAuto(salary?.autoGenerate ?? true);
+        setSalaryAccount(salary?.accountId ?? null);
         setAutomations(data.automations);
       })
       .catch(() => {
@@ -164,7 +194,10 @@ export default function SettingsScreen() {
 
   function saveSalary() {
     try {
-      const input = parseSalaryInput(salaryAmount, salaryDay, salaryAuto);
+      const input = {
+        ...parseSalaryInput(salaryAmount, salaryDay, salaryAuto),
+        ...(salaryAccount ? { accountId: salaryAccount } : {}),
+      };
       void save(
         'salary',
         async () => {
@@ -199,14 +232,16 @@ export default function SettingsScreen() {
     salaryAmount.trim() !==
       (latestSalary ? formatBRL(latestSalary.amountCents).replace('R$ ', '') : '') ||
     salaryDay.trim() !== String(latestSalary?.receiptDay ?? 20) ||
-    salaryAuto !== (latestSalary?.autoGenerate ?? true);
+    salaryAuto !== (latestSalary?.autoGenerate ?? true) ||
+    salaryAccount !== (latestSalary?.accountId ?? null);
   if (latestSalary) {
     try {
       const input = parseSalaryInput(salaryAmount, salaryDay, salaryAuto);
       salaryChanged =
         input.amountCents !== latestSalary.amountCents ||
         input.receiptDay !== latestSalary.receiptDay ||
-        input.autoGenerate !== latestSalary.autoGenerate;
+        input.autoGenerate !== latestSalary.autoGenerate ||
+        salaryAccount !== (latestSalary.accountId ?? null);
     } catch {
       /* Invalid edits remain visible for validation on save. */
     }
@@ -262,7 +297,13 @@ export default function SettingsScreen() {
               disabled={busy || !!pendingCycle}
             />
             {cycleChanged && !pendingCycle ? (
-              <AppButton title="Salvar ciclo" onPress={saveCycle} disabled={busy} />
+              <CompactAction
+                accent
+                title="Salvar"
+                accessibilityLabel="Salvar ciclo"
+                onPress={saveCycle}
+                disabled={busy}
+              />
             ) : null}
             {message?.section === 'cycle' ? (
               <AppText accessibilityLiveRegion="polite" tone={message.error ? 'error' : 'success'}>
@@ -291,13 +332,31 @@ export default function SettingsScreen() {
               onChange={setSalaryAuto}
               disabled={busy}
             />
+            <AccountChoice
+              label="Conta de recebimento"
+              accounts={accounts}
+              value={salaryAccount}
+              onChange={setSalaryAccount}
+              disabled={busy || accountError}
+            />
+            {accountError ? (
+              <AppText tone="error" variant="caption">
+                Não foi possível carregar as contas.
+              </AppText>
+            ) : null}
             {latestSalary ? (
               <AppText variant="caption" tone="secondary">
-                Última configuração: vigência em {formatDateBR(latestSalary.effectiveFrom)}.
+                Última configuração: {formatDateBR(latestSalary.effectiveFrom)}.
               </AppText>
             ) : null}
             {salaryChanged ? (
-              <AppButton title="Salvar salário" onPress={saveSalary} disabled={busy} />
+              <CompactAction
+                accent
+                title="Salvar"
+                accessibilityLabel="Salvar salário"
+                onPress={saveSalary}
+                disabled={busy}
+              />
             ) : null}
             {message?.section === 'salary' ? (
               <AppText accessibilityLiveRegion="polite" tone={message.error ? 'error' : 'success'}>
@@ -326,8 +385,10 @@ export default function SettingsScreen() {
               disabled={busy}
             />
             {automationsChanged ? (
-              <AppButton
-                title="Salvar automações"
+              <CompactAction
+                accent
+                title="Salvar"
+                accessibilityLabel="Salvar automações"
                 onPress={() => {
                   void save(
                     'automations',
@@ -354,8 +415,24 @@ export default function SettingsScreen() {
       )}
       <AppCard style={styles.card}>
         <AppText variant="heading">Gerenciamento</AppText>
-        <AppButton title="Gerenciar categorias" onPress={() => router.push('/categorias')} />
-        <AppButton title="Contas e bancos" onPress={() => router.push('/contas')} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Gerenciar categorias"
+          onPress={() => router.push('/categorias')}
+          style={styles.link}
+        >
+          <AppText style={styles.toggleLabel}>Gerenciar categorias</AppText>
+          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Contas e bancos"
+          onPress={() => router.push('/contas')}
+          style={styles.link}
+        >
+          <AppText style={styles.toggleLabel}>Contas e bancos</AppText>
+          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+        </Pressable>
       </AppCard>
       <AppCard style={styles.about}>
         <AppText variant="heading">Sobre o aplicativo</AppText>
@@ -376,7 +453,13 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  card: { gap: spacing.md },
+  card: { gap: spacing.sm },
+  link: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: dimensions.minimumTouchTarget,
+    gap: spacing.sm,
+  },
   field: { gap: spacing.xs },
   input: {
     minHeight: dimensions.minimumTouchTarget,

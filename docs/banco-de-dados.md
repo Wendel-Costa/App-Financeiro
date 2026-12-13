@@ -77,3 +77,12 @@ Insere as cinco categorias iniciais somente na migração. Veja [categorias](cat
 A migração `accounts` cria `accounts(id, name, name_key, archived)` sem dados
 iniciais. Identificadores são estáveis; arquivamento não remove registros.
 As referências dos módulos futuros devem preservar contas arquivadas no histórico.
+
+## Atualização C12 — versão 6
+
+A migração `income_and_opening_balance` acrescenta a referência opcional
+`salary_settings.account_id`, cria `opening_balance` (linha única com data de
+início e saldo assinado), `income` (valores positivos em centavos, conta opcional,
+competência salarial única, origem e cancelamento lógico) e índice por data.
+Não insere entradas nem saldo fictícios. O saldo inicial é separado de receita.
+Veja [entradas e saldo inicial](entradas-e-saldo-inicial.md).
