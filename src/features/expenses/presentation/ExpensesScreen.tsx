@@ -13,6 +13,11 @@ import type { Account } from '../../accounts/domain/account';
 import { AccountRepository } from '../../accounts/infrastructure/account-repository';
 import type { Category } from '../../categories/domain/category';
 import { CategoryRepository } from '../../categories/infrastructure/category-repository';
+import type { ExpenseTemplate } from '../../expense-templates/domain/expense-template';
+import { ExpenseTemplateRepository } from '../../expense-templates/infrastructure/expense-template-repository';
+import { QuickFavorites } from '../../expense-templates/presentation/QuickFavorites';
+import { QuickNotice } from '../../expense-templates/presentation/QuickNotice';
+import { useQuickActions } from '../../expense-templates/presentation/useQuickActions';
 import type { FinancialCycle } from '../../financial-cycles/domain/financial-cycle';
 import { CycleRuleRepository } from '../../financial-cycles/infrastructure/cycle-rule-repository';
 import { PAYMENT_LABELS, type Expense } from '../domain/expense';
@@ -33,6 +38,8 @@ export default function ExpensesScreen() {
   const repo = useMemo(() => new ExpenseRepository(session), [session]);
   const categoryRepo = useMemo(() => new CategoryRepository(session), [session]);
   const accountRepo = useMemo(() => new AccountRepository(session), [session]);
+  const templatesRepo = useMemo(() => new ExpenseTemplateRepository(session), [session]);
+  const [models, setModels] = useState<ExpenseTemplate[]>([]);
   const cycleRepo = useMemo(() => new CycleRuleRepository(session), [session]);
   const [anchor, setAnchor] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -44,6 +51,8 @@ export default function ExpensesScreen() {
   const [revision, setRevision] = useState(0);
   const [loadedRevision, setLoadedRevision] = useState(-1);
   const [filters, setFilters] = useState<FilterState>({ ...DEFAULT_EXPENSE_FILTERS });
+  const quick = useQuickActions(repo, () => setRevision((old) => old + 1));
+  const receiveNotice = quick.receiveNotice;
   const loading = loadingState || loadedRevision !== revision;
 
   useFocusEffect(
@@ -51,6 +60,7 @@ export default function ExpensesScreen() {
       let active = true;
       setLoading(true);
       setError('');
+      receiveNotice();
       const savedDate = consumeSavedExpenseDate();
       if (savedDate !== null) {
         const target = savedDate === todayLocal() ? null : savedDate;
@@ -64,10 +74,11 @@ export default function ExpensesScreen() {
       }
       async function load() {
         try {
-          const [rules, cats, accts] = await Promise.all([
+          const [rules, cats, accts, templates] = await Promise.all([
             cycleRepo.list(),
             categoryRepo.list(true),
             accountRepo.list(true),
+            templatesRepo.list(),
           ]);
           const result = rules.length ? await repo.listForCycle(anchor ?? todayLocal()) : null;
           if (active) {
@@ -75,6 +86,7 @@ export default function ExpensesScreen() {
             setSnapshot(result);
             setCategories(cats);
             setAccounts(accts);
+            setModels(templates);
           }
         } catch {
           if (active) {
@@ -92,7 +104,16 @@ export default function ExpensesScreen() {
       return () => {
         active = false;
       };
-    }, [repo, cycleRepo, categoryRepo, accountRepo, anchor, revision]),
+    }, [
+      repo,
+      cycleRepo,
+      categoryRepo,
+      accountRepo,
+      templatesRepo,
+      anchor,
+      revision,
+      receiveNotice,
+    ]),
   );
 
   const visible = useMemo(
@@ -109,12 +130,27 @@ export default function ExpensesScreen() {
         {configured && !error && !loading ? (
           <CompactAction
             title="+ Novo gasto"
+            disabled={quick.busy}
             filled
             accent
             onPress={() => router.push('/gasto-formulario')}
           />
         ) : null}
       </View>
+      <CompactAction
+        title="Modelos de gastos rápidos"
+        disabled={quick.busy}
+        onPress={() => router.push('/gastos-rapidos')}
+      />
+      <QuickNotice
+        notice={quick.notice}
+        error={quick.error}
+        busy={quick.busy}
+        onUndo={() => {
+          void quick.undo();
+        }}
+        onDismiss={quick.dismiss}
+      />
       {error ? (
         <>
           <AppText tone="error">{error}</AppText>
@@ -141,7 +177,7 @@ export default function ExpensesScreen() {
               <CompactAction
                 title="‹"
                 accessibilityLabel="Ciclo anterior"
-                disabled={snapshot.cycle.start === '0001-01-01'}
+                disabled={quick.busy || snapshot.cycle.start === '0001-01-01'}
                 onPress={() => {
                   setLoading(true);
                   setAnchor(addDays(snapshot.cycle.start, -1));
@@ -159,7 +195,7 @@ export default function ExpensesScreen() {
               <CompactAction
                 title="›"
                 accessibilityLabel="Próximo ciclo"
-                disabled={snapshot.cycle.endExclusive > todayLocal()}
+                disabled={quick.busy || snapshot.cycle.endExclusive > todayLocal()}
                 onPress={() => {
                   setLoading(true);
                   setAnchor(snapshot.cycle.endExclusive);
@@ -178,20 +214,30 @@ export default function ExpensesScreen() {
                 todayLocal() >= snapshot.cycle.endExclusive) ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Ciclo atual"
+                  accessibilityLabel="Voltar ao ciclo atual"
+                  accessibilityState={{ disabled: quick.busy }}
+                  disabled={quick.busy}
                   onPress={() => {
                     setLoading(true);
                     setAnchor(null);
                   }}
                   style={({ pressed }) => [styles.current, pressed && styles.pressed]}
                 >
-                  <AppText variant="caption" tone="accent">
-                    Ciclo atual
+                  <Ionicons name="arrow-undo-outline" color={colors.accent} size={16} />
+                  <AppText variant="caption" tone="accent" style={styles.currentText}>
+                    Voltar ao ciclo atual
                   </AppText>
                 </Pressable>
               ) : null}
             </View>
           </AppCard>
+          <QuickFavorites
+            models={models}
+            busy={quick.busy}
+            onActivate={(model) => {
+              void quick.activate(model);
+            }}
+          />
           <AppText variant="heading">Histórico</AppText>
           <ExpenseFilters
             value={filters}
@@ -232,6 +278,8 @@ export default function ExpensesScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Detalhes de ${item.name}`}
+            disabled={quick.busy}
+            accessibilityState={{ disabled: quick.busy }}
             onPress={() => router.push({ pathname: '/gasto-detalhes', params: { id: item.id } })}
             style={({ pressed }) => [styles.item, pressed && styles.pressed]}
           >
@@ -265,11 +313,20 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   center: { textAlign: 'center' },
   current: {
-    paddingHorizontal: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
     minHeight: dimensions.minimumTouchTarget,
+    maxWidth: '57%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
     justifyContent: 'center',
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    backgroundColor: colors.surface,
   },
+  currentText: { flexShrink: 1 },
   item: {
     backgroundColor: colors.surface,
     borderWidth: 1,

@@ -1,4 +1,13 @@
-import type { DatabaseReader, DatabaseSession } from '../../../core/database/database';
+import {
+  expenseFromTemplate,
+  type QuickDraft,
+} from '../../expense-templates/domain/expense-template';
+import { readTemplate } from '../../expense-templates/infrastructure/expense-template-repository';
+import type {
+  DatabaseReader,
+  DatabaseSession,
+  TransactionConnection,
+} from '../../../core/database/database';
 import { parseFinancialDate } from '../../../core/dates/dates';
 import { sumCents } from '../../../core/money/money';
 import {
@@ -8,6 +17,7 @@ import {
 import { readRules } from '../../financial-cycles/infrastructure/cycle-rule-repository';
 import {
   assertManualExpense,
+  canEditExpense,
   validateExpense,
   type Expense,
   type ExpenseInput,
@@ -74,9 +84,36 @@ async function validateReferences(
   resolveFinancialCycle(value.date, rules);
 }
 function assertEditable(value: Expense): void {
-  if (value.cancelled || value.origin !== 'manual')
-    throw new Error('Gasto indisponível para edição manual.');
+  if (!canEditExpense(value)) throw new Error('Gasto indisponível para edição manual.');
   assertManualExpense(value);
+}
+async function insertExpense(
+  db: TransactionConnection,
+  value: ExpenseInput,
+  origin: 'manual' | 'template',
+): Promise<Expense> {
+  await validateReferences(db, value);
+  const generated = await db.getFirstAsync<{ id: string }>(
+    `SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)),2) || '-' || substr('89ab',(random() & 3)+1,1) || substr(hex(randomblob(2)),2) || '-' || hex(randomblob(6))) AS id`,
+  );
+  if (!generated) throw new Error('Identificador indisponível.');
+  const now = new Date().toISOString();
+  await db.runAsync(
+    'INSERT INTO expenses (id,date,name,category_id,payment_method,amount_cents,account_id,description,kind,origin,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    generated.id,
+    value.date,
+    value.name,
+    value.categoryId,
+    value.paymentMethod,
+    value.amountCents,
+    value.accountId,
+    value.description,
+    value.kind,
+    origin,
+    now,
+    now,
+  );
+  return get(db, generated.id);
 }
 export class ExpenseRepository {
   constructor(private readonly session: DatabaseSession) {}
@@ -114,29 +151,13 @@ export class ExpenseRepository {
   async create(input: ExpenseInput, today: string): Promise<Expense> {
     const value = validateExpense(input, today);
     assertManualExpense(value);
+    return this.session.transaction((db) => insertExpense(db, value, 'manual'));
+  }
+  createFromTemplate(templateId: string, draft: QuickDraft, today: string): Promise<Expense> {
     return this.session.transaction(async (db) => {
-      await validateReferences(db, value);
-      const generated = await db.getFirstAsync<{ id: string }>(
-        `SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)),2) || '-' || substr('89ab',(random() & 3)+1,1) || substr(hex(randomblob(2)),2) || '-' || hex(randomblob(6))) AS id`,
-      );
-      if (!generated) throw new Error('Identificador indisponível.');
-      const now = new Date().toISOString();
-      await db.runAsync(
-        'INSERT INTO expenses (id,date,name,category_id,payment_method,amount_cents,account_id,description,kind,origin,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-        generated.id,
-        value.date,
-        value.name,
-        value.categoryId,
-        value.paymentMethod,
-        value.amountCents,
-        value.accountId,
-        value.description,
-        value.kind,
-        'manual',
-        now,
-        now,
-      );
-      return get(db, generated.id);
+      const template = await readTemplate(db, templateId);
+      const value = expenseFromTemplate(template, draft, today);
+      return insertExpense(db, value, 'template');
     });
   }
   async edit(id: string, input: ExpenseInput, today: string): Promise<Expense> {

@@ -1,0 +1,253 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
+import { useDatabase } from '../../../core/database/DatabaseProvider';
+import { formatBRL } from '../../../core/money/money';
+import { AppCard, AppText, ScreenContainer } from '../../../shared/components';
+import { CompactAction } from '../../../shared/components/CompactAction';
+import { colors, dimensions, radius, spacing } from '../../../theme';
+import { ExpenseRepository } from '../../expenses/infrastructure/expense-repository';
+import { needsQuickForm, type ExpenseTemplate } from '../domain/expense-template';
+import { ExpenseTemplateRepository } from '../infrastructure/expense-template-repository';
+import { QuickNotice } from './QuickNotice';
+import { useQuickActions } from './useQuickActions';
+
+type IconName = ComponentProps<typeof Ionicons>['name'];
+function IconAction({
+  name,
+  label,
+  disabled,
+  onPress,
+  active = false,
+}: {
+  name: IconName;
+  label: string;
+  disabled: boolean;
+  onPress: () => void;
+  active?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.icon, pressed && styles.pressed, disabled && styles.disabled]}
+    >
+      <Ionicons name={name} size={20} color={active ? colors.accent : colors.textSecondary} />
+    </Pressable>
+  );
+}
+export default function TemplatesScreen() {
+  const router = useRouter();
+  const session = useDatabase();
+  const repo = useMemo(() => new ExpenseTemplateRepository(session), [session]);
+  const expenseRepo = useMemo(() => new ExpenseRepository(session), [session]);
+  const [models, setModels] = useState<ExpenseTemplate[]>([]);
+  const [loadingState, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const [loadedRevision, setLoadedRevision] = useState(-1);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const locked = useRef(false);
+  const confirming = useRef(false);
+  const quick = useQuickActions(expenseRepo, () => setRevision((old) => old + 1));
+  const loading = loadingState || loadedRevision !== revision;
+  const blocked = busy || quick.busy;
+  const receiveNotice = quick.receiveNotice;
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      setLoading(true);
+      setError('');
+      receiveNotice();
+      async function load() {
+        try {
+          const models = await repo.list();
+          if (active) setModels(models);
+        } catch (err) {
+          if (active)
+            setError(err instanceof Error ? err.message : 'Não foi possível carregar os modelos.');
+        } finally {
+          if (active) {
+            setLoadedRevision(revision);
+            setLoading(false);
+          }
+        }
+      }
+      void load();
+      return () => {
+        active = false;
+      };
+    }, [repo, revision, receiveNotice]),
+  );
+  async function mutate(action: () => Promise<unknown>) {
+    if (locked.current || quick.busy) return;
+    locked.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+      setModels(await repo.list());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível alterar o modelo.');
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+  }
+  function confirmRemove(model: ExpenseTemplate) {
+    if (confirming.current || blocked) return;
+    confirming.current = true;
+    Alert.alert(
+      'Excluir modelo?',
+      'Os gastos registrados serão mantidos.',
+      [
+        {
+          text: 'Cancelar',
+          style: 'cancel',
+          onPress: () => {
+            confirming.current = false;
+          },
+        },
+        {
+          text: 'Excluir',
+          style: 'destructive',
+          onPress: () => {
+            confirming.current = false;
+            void mutate(() => repo.remove(model.id));
+          },
+        },
+      ],
+      { cancelable: false },
+    );
+  }
+  return (
+    <ScreenContainer includeTopInset={false} includeBottomInset>
+      <CompactAction
+        title="+ Novo modelo"
+        filled
+        accent
+        disabled={blocked || loading}
+        onPress={() => router.push('/gasto-modelo-formulario')}
+      />
+      <QuickNotice
+        notice={quick.notice}
+        error={quick.error}
+        busy={blocked}
+        onUndo={() => {
+          void quick.undo();
+        }}
+        onDismiss={quick.dismiss}
+      />
+      {error ? (
+        <>
+          <AppText tone="error">{error}</AppText>
+          <CompactAction
+            title="Tentar novamente"
+            disabled={blocked}
+            onPress={() => setRevision((old) => old + 1)}
+          />
+        </>
+      ) : null}
+      {loading ? (
+        <ActivityIndicator accessibilityLabel="Carregando modelos" color={colors.accent} />
+      ) : null}
+      {!loading && !error && models.length === 0 ? (
+        <AppText tone="secondary">Nenhum modelo cadastrado.</AppText>
+      ) : null}
+      {!loading
+        ? models.map((model, index) => (
+            <AppCard key={model.id} style={styles.card}>
+              <View style={styles.row}>
+                <View style={styles.grow}>
+                  <AppText variant="label">{model.title}</AppText>
+                  <AppText variant="caption" tone="secondary">
+                    {model.amount.mode === 'fixed' && model.amount.value !== null
+                      ? formatBRL(model.amount.value)
+                      : 'Valor variável'}{' '}
+                    · {needsQuickForm(model) ? 'Preencher campos' : 'Um toque'}
+                  </AppText>
+                </View>
+                <IconAction
+                  name={model.favorite ? 'star' : 'star-outline'}
+                  label={(model.favorite ? 'Desfavoritar ' : 'Favoritar ') + model.title}
+                  active={model.favorite}
+                  disabled={blocked}
+                  onPress={() => {
+                    void mutate(() => repo.setFavorite(model.id, !model.favorite));
+                  }}
+                />
+              </View>
+              <View style={styles.row}>
+                <CompactAction
+                  title="Registrar"
+                  accessibilityLabel={`Registrar ${model.title}`}
+                  filled
+                  accent
+                  disabled={blocked}
+                  onPress={() => {
+                    void quick.activate(model);
+                  }}
+                />
+                <IconAction
+                  name="create-outline"
+                  label={`Editar ${model.title}`}
+                  disabled={blocked}
+                  onPress={() =>
+                    router.push({ pathname: '/gasto-modelo-formulario', params: { id: model.id } })
+                  }
+                />
+                <IconAction
+                  name="copy-outline"
+                  label={`Duplicar ${model.title}`}
+                  disabled={blocked}
+                  onPress={() => {
+                    void mutate(() => repo.duplicate(model.id));
+                  }}
+                />
+                <IconAction
+                  name="trash-outline"
+                  label={`Excluir ${model.title}`}
+                  disabled={blocked}
+                  onPress={() => confirmRemove(model)}
+                />
+                <IconAction
+                  name="chevron-up"
+                  label={`Subir ${model.title}`}
+                  disabled={blocked || index === 0}
+                  onPress={() => {
+                    void mutate(() => repo.move(model.id, -1));
+                  }}
+                />
+                <IconAction
+                  name="chevron-down"
+                  label={`Descer ${model.title}`}
+                  disabled={blocked || index === models.length - 1}
+                  onPress={() => {
+                    void mutate(() => repo.move(model.id, 1));
+                  }}
+                />
+              </View>
+            </AppCard>
+          ))
+        : null}
+    </ScreenContainer>
+  );
+}
+const styles = StyleSheet.create({
+  card: { gap: spacing.xs },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs },
+  grow: { flex: 1 },
+  icon: {
+    minHeight: dimensions.minimumTouchTarget,
+    minWidth: dimensions.minimumTouchTarget,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: radius.sm,
+  },
+  pressed: { backgroundColor: colors.secondary },
+  disabled: { opacity: 0.35 },
+});

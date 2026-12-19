@@ -145,6 +145,41 @@ export const MIGRATIONS: readonly Migration[] = [
       `CREATE INDEX expenses_account ON expenses(account_id, date)`,
     ],
   },
+  {
+    version: 8,
+    name: 'expense_templates',
+    statements: [
+      `CREATE TABLE expense_templates (
+        id TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 36),
+        title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 80),
+        name_mode TEXT NOT NULL CHECK (name_mode IN ('fixed','variable','suggested')),
+        name_value TEXT CHECK (name_value IS NULL OR length(name_value) BETWEEN 1 AND 160),
+        amount_mode TEXT NOT NULL CHECK (amount_mode IN ('fixed','variable','suggested')),
+        amount_cents INTEGER CHECK (amount_cents IS NULL OR (typeof(amount_cents) = 'integer' AND amount_cents BETWEEN 1 AND 9007199254740991)),
+        category_mode TEXT NOT NULL CHECK (category_mode IN ('fixed','variable','suggested')),
+        category_id TEXT REFERENCES categories(id),
+        payment_mode TEXT NOT NULL CHECK (payment_mode IN ('fixed','variable','suggested')),
+        payment_method TEXT CHECK (payment_method IS NULL OR payment_method IN ('debit','pix','cash','boleto')),
+        account_mode TEXT NOT NULL CHECK (account_mode IN ('fixed','variable','suggested')),
+        account_id TEXT REFERENCES accounts(id),
+        description_mode TEXT NOT NULL CHECK (description_mode IN ('fixed','variable','suggested')),
+        description TEXT CHECK (description IS NULL OR length(description) <= 500),
+        date_mode TEXT NOT NULL CHECK (date_mode IN ('today','manual')),
+        favorite INTEGER NOT NULL CHECK (favorite IN (0,1)),
+        position INTEGER NOT NULL CHECK (typeof(position) = 'integer' AND position >= 0),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK ((name_mode = 'variable') = (name_value IS NULL)),
+        CHECK ((amount_mode = 'variable') = (amount_cents IS NULL)),
+        CHECK ((category_mode = 'variable') = (category_id IS NULL)),
+        CHECK ((payment_mode = 'variable') = (payment_method IS NULL)),
+        CHECK ((description_mode = 'variable') = (description IS NULL)),
+        CHECK (account_mode <> 'variable' OR account_id IS NULL),
+        CHECK (account_mode <> 'fixed' OR account_id IS NOT NULL OR (payment_mode = 'fixed' AND payment_method = 'cash'))
+      )`,
+      `CREATE INDEX expense_templates_order ON expense_templates(position,id)`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

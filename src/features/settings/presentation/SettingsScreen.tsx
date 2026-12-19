@@ -436,6 +436,15 @@ export default function SettingsScreen() {
           <AppText style={styles.toggleLabel}>Contas e bancos</AppText>
           <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
         </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Modelos de gastos rápidos"
+          onPress={() => router.push('/gastos-rapidos')}
+          style={styles.link}
+        >
+          <AppText style={styles.toggleLabel}>Modelos de gastos rápidos</AppText>
+          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+        </Pressable>
       </AppCard>
       <AppCard style={styles.about}>
         <AppText variant="heading">Sobre o aplicativo</AppText>

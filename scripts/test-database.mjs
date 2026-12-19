@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
+import { ExpenseTemplateRepository } from '../build/database-tests/features/expense-templates/infrastructure/expense-template-repository.js';
+import { initialQuickDraft } from '../build/database-tests/features/expense-templates/domain/expense-template.js';
 import { ExpenseRepository } from '../build/database-tests/features/expenses/infrastructure/expense-repository.js';
 import { IncomeRepository } from '../build/database-tests/features/income/infrastructure/income-repository.js';
 import { AccountRepository } from '../build/database-tests/features/accounts/infrastructure/account-repository.js';
@@ -865,4 +867,154 @@ test('reabertura preserva gasto e consulta com mudança de ciclo ainda pendente'
   const reopened = new ExpenseRepository(new DatabaseSession(second));
   assert.deepEqual(await reopened.get(saved.id), saved);
   assert.equal((await reopened.cycleFor(saved.id)).endInclusive, '2027-02-19');
+});
+
+const fixedTemplate = {
+  title: 'Almoço',
+  name: { mode: 'fixed', value: 'Almoço' },
+  amount: { mode: 'fixed', value: 2000 },
+  category: { mode: 'fixed', value: sampleExpense.categoryId },
+  payment: { mode: 'fixed', value: 'cash' },
+  account: { mode: 'fixed', value: null },
+  description: { mode: 'fixed', value: '' },
+  dateMode: 'today',
+  favorite: true,
+};
+
+test('migração v7 para v8 preserva gastos anteriores e cria tabela de modelos', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db, MIGRATIONS.slice(0, 7));
+  const session = new DatabaseSession(db);
+  await new CycleRuleRepository(session).initialize(20);
+  const expenses = new ExpenseRepository(session);
+  const old = await expenses.create(sampleExpense, '2027-02-20');
+  await initializeDatabase(db);
+  assert.deepEqual(await expenses.get(old.id), old);
+  assert.equal(await count(db, 'expense_templates'), 0);
+  assert.equal(await count(db, 'schema_migrations'), MIGRATIONS.length);
+});
+
+test('modelos criam, editam, duplicam, favoritam, reordenam e persistem após reabrir', async (t) => {
+  const connect = fixture(t);
+  const db = connect();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const models = new ExpenseTemplateRepository(session);
+  const first = await models.create(fixedTemplate);
+  const second = await models.duplicate(first.id);
+  assert.notEqual(second.id, first.id);
+  assert.equal(second.title, 'Almoço (cópia)');
+  await models.edit(second.id, {
+    ...second,
+    title: 'Jantar',
+    amount: { mode: 'suggested', value: 3000 },
+  });
+  await models.setFavorite(first.id, false);
+  await models.move(second.id, -1);
+  assert.deepEqual(
+    (await models.list()).map((x) => x.id),
+    [second.id, first.id],
+  );
+  await session.close();
+  const reopened = connect();
+  await initializeDatabase(reopened);
+  const persisted = await new ExpenseTemplateRepository(new DatabaseSession(reopened)).list();
+  assert.deepEqual(
+    persisted.map((x) => [x.title, x.favorite, x.amount.value]),
+    [
+      ['Jantar', true, 3000],
+      ['Almoço', false, 2000],
+    ],
+  );
+});
+
+test('modelo fixo registra pelo mesmo repositório, respeita valores fixos e permite desfazer', async (t) => {
+  const { repo, session, db } = await expenseFixture(t);
+  const models = new ExpenseTemplateRepository(session);
+  const model = await models.create(fixedTemplate);
+  const draft = initialQuickDraft(model, '2027-02-20');
+  const expense = await repo.createFromTemplate(
+    model.id,
+    { ...draft, amount: '0,01', name: 'outro', date: '01/01/2000' },
+    '2027-02-20',
+  );
+  assert.equal(expense.origin, 'template');
+  assert.equal(expense.amountCents, 2000);
+  assert.equal(expense.date, '2027-02-20');
+  assert.equal(expense.name, 'Almoço');
+  assert.equal((await repo.listForCycle('2027-02-20')).totalCents, 2000);
+  const changed = await repo.edit(expense.id, { ...expense, amountCents: 2500 }, '2027-02-20');
+  assert.equal(changed.origin, 'template');
+  await repo.cancel(expense.id);
+  assert.deepEqual(await repo.list(), []);
+  assert.equal(await count(db, 'expenses'), 1);
+});
+
+test('modelo variável valida dados, data e conta; falhas não inserem gastos', async (t) => {
+  const { repo, session, db } = await expenseFixture(t);
+  const models = new ExpenseTemplateRepository(session);
+  const model = await models.create({
+    ...fixedTemplate,
+    amount: { mode: 'variable', value: null },
+    payment: { mode: 'variable', value: null },
+    account: { mode: 'variable', value: null },
+    dateMode: 'manual',
+  });
+  const draft = initialQuickDraft(model, '2027-02-20');
+  await assert.rejects(repo.createFromTemplate(model.id, draft, '2027-02-20'));
+  await assert.rejects(
+    repo.createFromTemplate(
+      model.id,
+      { ...draft, amount: '5,00', date: '21/02/2027', paymentMethod: 'cash' },
+      '2027-02-20',
+    ),
+  );
+  await assert.rejects(
+    repo.createFromTemplate(
+      model.id,
+      { ...draft, amount: '5,00', date: '20/02/2027', paymentMethod: 'pix' },
+      '2027-02-20',
+    ),
+  );
+  await assert.rejects(
+    repo.createFromTemplate(
+      model.id,
+      { ...draft, amount: '5,00', date: '20/02/2027', paymentMethod: 'credit' },
+      '2027-02-20',
+    ),
+  );
+  assert.equal(await count(db, 'expenses'), 0);
+  const saved = await repo.createFromTemplate(
+    model.id,
+    { ...draft, amount: '5,00', date: '19/02/2027', paymentMethod: 'cash' },
+    '2027-02-20',
+  );
+  assert.equal(saved.date, '2027-02-19');
+  assert.equal(saved.amountCents, 500);
+});
+
+test('arquivamento de categoria ou conta bloqueia modelo e lançamento; excluir modelo preserva histórico', async (t) => {
+  const { repo, session, db } = await expenseFixture(t);
+  const models = new ExpenseTemplateRepository(session);
+  const accounts = new AccountRepository(session);
+  const categories = new CategoryRepository(session);
+  const account = await accounts.create('Banco');
+  const input = {
+    ...fixedTemplate,
+    payment: { mode: 'fixed', value: 'pix' },
+    account: { mode: 'fixed', value: account.id },
+  };
+  const model = await models.create(input);
+  const draft = initialQuickDraft(model, '2027-02-20');
+  const expense = await repo.createFromTemplate(model.id, draft, '2027-02-20');
+  await accounts.setArchived(account.id, true);
+  await assert.rejects(models.create(input), /conta ativa/);
+  await assert.rejects(repo.createFromTemplate(model.id, draft, '2027-02-20'), /conta ativa/);
+  await accounts.setArchived(account.id, false);
+  await categories.setArchived(sampleExpense.categoryId, true);
+  await assert.rejects(repo.createFromTemplate(model.id, draft, '2027-02-20'), /categoria ativa/);
+  await models.remove(model.id);
+  assert.equal(await count(db, 'expense_templates'), 0);
+  assert.deepEqual(await repo.get(expense.id), expense);
+  await assert.rejects(repo.createFromTemplate(model.id, draft, '2027-02-20'), /não encontrado/);
 });

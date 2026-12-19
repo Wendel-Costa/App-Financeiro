@@ -16,6 +16,11 @@ import AccountsRoute from '../../src/app/contas';
 import IncomeRoute from '../../src/app/entradas';
 import ExpenseDetailsRoute from '../../src/app/gasto-detalhes';
 import ExpenseEditorRoute from '../../src/app/gasto-formulario';
+import TemplatesRoute from '../../src/app/gastos-rapidos';
+import TemplateEditorRoute from '../../src/app/gasto-modelo-formulario';
+import QuickExpenseRoute from '../../src/app/gasto-rapido';
+import { ExpenseTemplateRepository } from '../../src/features/expense-templates/infrastructure/expense-template-repository';
+import type { ExpenseTemplate } from '../../src/features/expense-templates/domain/expense-template';
 import { ExpenseRepository } from '../../src/features/expenses/infrastructure/expense-repository';
 import { CycleRuleRepository } from '../../src/features/financial-cycles/infrastructure/cycle-rule-repository';
 import { CategoryRepository } from '../../src/features/categories/infrastructure/category-repository';
@@ -25,7 +30,7 @@ import type { Expense } from '../../src/features/expenses/domain/expense';
 import appConfig from '../../app.json';
 import { FinancialSettingsRepository } from '../../src/features/settings/infrastructure/financial-settings-repository';
 import { resolveFinancialCycle } from '../../src/features/financial-cycles/domain/financial-cycle';
-import { todayLocal } from '../../src/core/dates/dates';
+import { addDays, todayLocal } from '../../src/core/dates/dates';
 
 // Navigation is tested independently from the native SQLite bridge.
 // Actual SQL is tested separately by scripts/test-database.mjs.
@@ -105,6 +110,37 @@ jest.mock('../../src/features/financial-cycles/infrastructure/cycle-rule-reposit
   },
 }));
 
+jest.mock(
+  '../../src/features/expense-templates/infrastructure/expense-template-repository',
+  () => ({
+    ExpenseTemplateRepository: class {
+      async list() {
+        return [];
+      }
+      async get() {
+        throw new Error('Mock de modelo não configurado.');
+      }
+      async create() {
+        throw new Error('Mock de criação não configurado.');
+      }
+      async edit() {
+        throw new Error('Mock de edição não configurado.');
+      }
+      async remove() {
+        throw new Error('Mock de exclusão não configurado.');
+      }
+      async duplicate() {
+        throw new Error('Mock de duplicação não configurado.');
+      }
+      async move() {
+        throw new Error('Mock de ordenação não configurado.');
+      }
+      async setFavorite() {
+        throw new Error('Mock de favorito não configurado.');
+      }
+    },
+  }),
+);
 jest.mock('../../src/features/expenses/infrastructure/expense-repository', () => ({
   ExpenseRepository: class {
     async listForCycle() {
@@ -112,6 +148,9 @@ jest.mock('../../src/features/expenses/infrastructure/expense-repository', () =>
     }
     async create() {
       throw new Error('Mock de criação não configurado.');
+    }
+    async createFromTemplate() {
+      throw new Error('Mock de gasto rápido não configurado.');
     }
     async get() {
       throw new Error('Mock de detalhes não configurado.');
@@ -142,6 +181,9 @@ const routes = {
   entradas: IncomeRoute,
   'gasto-detalhes': ExpenseDetailsRoute,
   'gasto-formulario': ExpenseEditorRoute,
+  'gastos-rapidos': TemplatesRoute,
+  'gasto-modelo-formulario': TemplateEditorRoute,
+  'gasto-rapido': QuickExpenseRoute,
 };
 
 describe('Navegação principal', () => {
@@ -626,5 +668,132 @@ describe('Edição, exclusão e filtros de gastos', () => {
     expect(screen.getByText('Nenhum gasto encontrado.')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Limpar filtros' }));
     expect(screen.getByRole('button', { name: 'Detalhes de Transporte' })).toBeOnTheScreen();
+  });
+});
+
+const quickModel: ExpenseTemplate = {
+  id: 'template-1',
+  title: 'Almoço',
+  name: { mode: 'fixed', value: 'Almoço' },
+  amount: { mode: 'fixed', value: 2000 },
+  category: { mode: 'fixed', value: expenseCategory.id },
+  payment: { mode: 'fixed', value: 'cash' },
+  account: { mode: 'fixed', value: null },
+  description: { mode: 'fixed', value: '' },
+  dateMode: 'today',
+  favorite: true,
+  position: 0,
+  createdAt: '',
+  updatedAt: '',
+};
+describe('Gastos rápidos', () => {
+  it('registra em um toque, impede toque repetido e oferece desfazer', async () => {
+    const { cycle, list } = mockExpenseCycle();
+    jest.spyOn(ExpenseTemplateRepository.prototype, 'list').mockResolvedValue([quickModel]);
+    const expense = {
+      ...exampleExpense(),
+      id: 'quick-1',
+      name: 'Almoço',
+      origin: 'template' as const,
+      amountCents: 2000,
+    };
+    const create = jest
+      .spyOn(ExpenseRepository.prototype, 'createFromTemplate')
+      .mockImplementation(async () => {
+        list.mockResolvedValue({ cycle, expenses: [expense], totalCents: 2000 });
+        return expense;
+      });
+    const cancel = jest
+      .spyOn(ExpenseRepository.prototype, 'cancel')
+      .mockImplementation(async () => {
+        list.mockResolvedValue({ cycle, expenses: [], totalCents: 0 });
+      });
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    const first = await screen.findByRole('button', { name: 'Registrar Almoço' });
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now());
+    await fireEvent.press(first);
+    expect(await screen.findByRole('button', { name: 'Desfazer' })).toBeOnTheScreen();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Registrar Almoço' }));
+    expect(create).toHaveBeenCalledTimes(1);
+    clock.mockRestore();
+    expect(screen).toHavePathname('/gastos');
+    await fireEvent.press(screen.getByRole('button', { name: 'Desfazer' }));
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith('quick-1'));
+    expect(await screen.findByText('Nenhum gasto neste ciclo.')).toBeOnTheScreen();
+  });
+  it('abre apenas valor variável e registra ao salvar', async () => {
+    const { cycle, list } = mockExpenseCycle();
+    const model: ExpenseTemplate = { ...quickModel, amount: { mode: 'variable', value: null } };
+    jest.spyOn(ExpenseTemplateRepository.prototype, 'list').mockResolvedValue([model]);
+    jest.spyOn(ExpenseTemplateRepository.prototype, 'get').mockResolvedValue(model);
+    const expense = {
+      ...exampleExpense(),
+      name: 'Almoço',
+      origin: 'template' as const,
+      amountCents: 750,
+    };
+    const create = jest
+      .spyOn(ExpenseRepository.prototype, 'createFromTemplate')
+      .mockImplementation(async () => {
+        list.mockResolvedValue({ cycle, expenses: [expense], totalCents: 750 });
+        return expense;
+      });
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Registrar Almoço' }));
+    const amount = await screen.findByLabelText('Valor (R$)');
+    expect(screen).toHavePathname('/gasto-rapido');
+    expect(screen.queryByLabelText('Nome do gasto')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Categoria' })).toBeNull();
+    expect(create).not.toHaveBeenCalled();
+    await fireEvent.changeText(amount, '7,50');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByRole('button', { name: 'Desfazer' })).toBeOnTheScreen();
+    expect(screen).toHavePathname('/gastos');
+    expect(create).toHaveBeenCalledWith(
+      model.id,
+      expect.objectContaining({ amount: '7,50' }),
+      todayLocal(),
+    );
+  });
+  it('abre gerenciamento e cria modelo a partir de gasto existente', async () => {
+    const expense = exampleExpense();
+    const { cycle } = mockExpenseCycle([expense]);
+    jest.spyOn(ExpenseRepository.prototype, 'get').mockResolvedValue(expense);
+    jest.spyOn(ExpenseRepository.prototype, 'cycleFor').mockResolvedValue(cycle);
+    const create = jest
+      .spyOn(ExpenseTemplateRepository.prototype, 'create')
+      .mockResolvedValue(quickModel);
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Detalhes de Mercado' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Criar modelo' }));
+    expect(await screen.findByLabelText('Nome do modelo')).toBeOnTheScreen();
+    expect(screen.getAllByDisplayValue('Mercado').length).toBe(2);
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Mercado', amount: { mode: 'fixed', value: 1250 } }),
+      ),
+    );
+    await waitFor(() => expect(screen).toHavePathname('/gasto-detalhes'));
+    await testRouter.back();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Modelos de gastos rápidos' }));
+    expect(await screen.findByRole('button', { name: '+ Novo modelo' })).toBeOnTheScreen();
+  });
+  it('exibe retorno ao ciclo atual somente quando está em outro ciclo', async () => {
+    const { cycle, list } = mockExpenseCycle();
+    const previousDate = addDays(cycle.start, -1);
+    const previous = resolveFinancialCycle(previousDate, expenseRules);
+    list.mockImplementation(async (date) => ({
+      cycle: date === previousDate ? previous : cycle,
+      expenses: [],
+      totalCents: 0,
+    }));
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    await screen.findByText('Total do ciclo');
+    expect(screen.queryByRole('button', { name: 'Voltar ao ciclo atual' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ciclo anterior' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Voltar ao ciclo atual' }));
+    await waitFor(() => expect(list).toHaveBeenLastCalledWith(todayLocal()));
+    expect(screen.queryByRole('button', { name: 'Voltar ao ciclo atual' })).toBeNull();
   });
 });

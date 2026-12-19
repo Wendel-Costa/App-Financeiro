@@ -137,7 +137,7 @@ function Choice({
     />
   );
 }
-function DateField({
+export function DateField({
   value,
   onChange,
   busy,

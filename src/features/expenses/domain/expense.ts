@@ -66,7 +66,7 @@ export function assertManualExpense(input: ExpenseInput): void {
 export function canEditExpense(expense: Expense): boolean {
   return (
     !expense.cancelled &&
-    expense.origin === 'manual' &&
+    (expense.origin === 'manual' || expense.origin === 'template') &&
     expense.kind === 'expense' &&
     expense.paymentMethod !== 'credit'
   );

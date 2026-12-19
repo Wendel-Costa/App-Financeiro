@@ -90,3 +90,11 @@ Veja [entradas e saldo inicial](entradas-e-saldo-inicial.md).
 ## Atualização C13 — versão 7
 
 A migração `expenses` cria os registros originais de gastos, com chaves estrangeiras para categorias e contas, valores inteiros positivos, cancelamento lógico e índices por data, categoria e conta. Nenhum gasto inicial é criado. Consulte [gastos](gastos.md).
+
+## Atualização C16 — versão 8
+
+A migração `expense_templates` cria modelos reutilizáveis com modos por campo,
+favoritos e posições de ordenação. Categoria e conta usam chaves estrangeiras.
+A migração não cria lançamentos nem altera os gastos existentes. Os registros
+originados de modelos usam a mesma tabela `expenses`, com origem `template`.
+Excluir um modelo não remove os gastos gerados. Consulte [gastos rápidos](gastos-rapidos.md).

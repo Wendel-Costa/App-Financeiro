@@ -189,6 +189,16 @@ export default function ExpenseDetailsScreen() {
                 }
               />
               <CompactAction
+                title="Criar modelo"
+                disabled={busy}
+                onPress={() =>
+                  router.push({
+                    pathname: '/gasto-modelo-formulario',
+                    params: { expenseId: data.expense.id },
+                  })
+                }
+              />
+              <CompactAction
                 title="Excluir"
                 filled
                 disabled={busy}
@@ -207,5 +217,5 @@ export default function ExpenseDetailsScreen() {
 const styles = StyleSheet.create({
   card: { gap: spacing.md },
   field: { gap: spacing.xs },
-  actions: { flexDirection: 'row', gap: spacing.sm },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
 });
