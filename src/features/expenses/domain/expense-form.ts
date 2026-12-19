@@ -57,3 +57,28 @@ export function expenseFromDraft(draft: ExpenseDraft, today: string): ExpenseInp
   assertManualExpense(input);
   return input;
 }
+
+/** Prepopulate the same editor without rounding amounts or losing historical references. */
+export function draftFromExpense(expense: ExpenseInput): ExpenseDraft {
+  return {
+    date: formatDateBR(expense.date),
+    name: expense.name,
+    amount: formatBRL(expense.amountCents).replace('R$ ', ''),
+    categoryId: expense.categoryId,
+    paymentMethod: expense.paymentMethod,
+    accountId: expense.accountId,
+    description: expense.description,
+  };
+}
+
+export function hasExpenseDraftChanges(draft: ExpenseDraft, initial: ExpenseDraft): boolean {
+  return (
+    draft.date !== initial.date ||
+    draft.name !== initial.name ||
+    draft.amount !== initial.amount ||
+    draft.categoryId !== initial.categoryId ||
+    draft.paymentMethod !== initial.paymentMethod ||
+    draft.accountId !== initial.accountId ||
+    draft.description !== initial.description
+  );
+}

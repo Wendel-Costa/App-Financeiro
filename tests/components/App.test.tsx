@@ -1,6 +1,7 @@
-import { fireEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { renderRouter, screen, testRouter } from 'expo-router/testing-library';
 import type { ReactNode } from 'react';
+import { Alert } from 'react-native';
 
 import RootLayout from '../../src/app/_layout';
 import TabLayout from '../../src/app/(tabs)/_layout';
@@ -14,6 +15,7 @@ import CategoriesRoute from '../../src/app/categorias';
 import AccountsRoute from '../../src/app/contas';
 import IncomeRoute from '../../src/app/entradas';
 import ExpenseDetailsRoute from '../../src/app/gasto-detalhes';
+import ExpenseEditorRoute from '../../src/app/gasto-formulario';
 import { ExpenseRepository } from '../../src/features/expenses/infrastructure/expense-repository';
 import { CycleRuleRepository } from '../../src/features/financial-cycles/infrastructure/cycle-rule-repository';
 import { CategoryRepository } from '../../src/features/categories/infrastructure/category-repository';
@@ -117,6 +119,12 @@ jest.mock('../../src/features/expenses/infrastructure/expense-repository', () =>
     async cycleFor() {
       throw new Error('Mock de ciclo não configurado.');
     }
+    async edit() {
+      throw new Error('Mock de edição não configurado.');
+    }
+    async cancel() {
+      throw new Error('Mock de exclusão não configurado.');
+    }
   },
 }));
 
@@ -133,6 +141,7 @@ const routes = {
   contas: AccountsRoute,
   entradas: IncomeRoute,
   'gasto-detalhes': ExpenseDetailsRoute,
+  'gasto-formulario': ExpenseEditorRoute,
 };
 
 describe('Navegação principal', () => {
@@ -375,8 +384,11 @@ describe('Cadastro e listagem de gastos', () => {
     await renderRouter(routes, { initialUrl: '/gastos' });
     expect(await screen.findByText('Nenhum gasto neste ciclo.')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: '+ Novo gasto' }));
-    expect(screen.getByLabelText('Nome do gasto')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Nome do gasto')).toBeOnTheScreen();
+    expect(screen).toHavePathname('/gasto-formulario');
+    expect(screen.queryByText('Total do ciclo')).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen).toHavePathname('/gastos'));
     expect(screen.queryByLabelText('Nome do gasto')).toBeNull();
     expect(create).not.toHaveBeenCalled();
   });
@@ -391,7 +403,7 @@ describe('Cadastro e listagem de gastos', () => {
       });
     await renderRouter(routes, { initialUrl: '/gastos' });
     await fireEvent.press(await screen.findByRole('button', { name: '+ Novo gasto' }));
-    await fireEvent.changeText(screen.getByLabelText('Nome do gasto'), 'Mercado');
+    await fireEvent.changeText(await screen.findByLabelText('Nome do gasto'), 'Mercado');
     await fireEvent.changeText(screen.getByLabelText('Valor (R$)'), '12,50');
     await fireEvent.press(screen.getByRole('button', { name: 'Categoria' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Alimentação' }));
@@ -426,7 +438,7 @@ describe('Cadastro e listagem de gastos', () => {
     });
     await renderRouter(routes, { initialUrl: '/gastos' });
     await fireEvent.press(await screen.findByRole('button', { name: '+ Novo gasto' }));
-    await fireEvent.changeText(screen.getByLabelText('Nome do gasto'), 'Mercado');
+    await fireEvent.changeText(await screen.findByLabelText('Nome do gasto'), 'Mercado');
     await fireEvent.changeText(screen.getByLabelText('Valor (R$)'), '12,50');
     await fireEvent.press(screen.getByRole('button', { name: 'Categoria' }));
     await fireEvent.press(screen.getByRole('button', { name: '+ Nova categoria' }));
@@ -461,5 +473,158 @@ describe('Cadastro e listagem de gastos', () => {
     expect(await screen.findByText('Compras da semana')).toBeOnTheScreen();
     expect(screen.getByText('Manual')).toBeOnTheScreen();
     expect(screen.getByText('Sem conta')).toBeOnTheScreen();
+  });
+});
+
+describe('Edição, exclusão e filtros de gastos', () => {
+  it('protege o cadastro preenchido ao cancelar ou voltar, e permite descartar', async () => {
+    mockExpenseCycle();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const create = jest.spyOn(ExpenseRepository.prototype, 'create');
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    await fireEvent.press(await screen.findByRole('button', { name: '+ Novo gasto' }));
+    await fireEvent.changeText(await screen.findByLabelText('Nome do gasto'), 'Rascunho');
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() =>
+      expect(alert).toHaveBeenCalledWith(
+        'Gasto não concluído',
+        'Deseja sair sem salvar?',
+        expect.any(Array),
+        expect.any(Object),
+      ),
+    );
+    await act(async () => {
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((button) => button.text === 'Continuar')
+        ?.onPress?.();
+    });
+    expect(screen.getByDisplayValue('Rascunho')).toBeOnTheScreen();
+    alert.mockClear();
+    await testRouter.back();
+    await waitFor(() => expect(alert).toHaveBeenCalled());
+    await act(async () => {
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((button) => button.text === 'Sair')
+        ?.onPress?.();
+    });
+    await waitFor(() => expect(screen).toHavePathname('/gastos'));
+    expect(create).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
+
+  it('edita gasto com formulário preenchido e recarrega os detalhes', async () => {
+    const expense = exampleExpense();
+    const { cycle, list } = mockExpenseCycle([expense]);
+    const get = jest.spyOn(ExpenseRepository.prototype, 'get').mockResolvedValue(expense);
+    jest.spyOn(ExpenseRepository.prototype, 'cycleFor').mockResolvedValue(cycle);
+    const edit = jest.spyOn(ExpenseRepository.prototype, 'edit').mockImplementation(async () => {
+      const updated = { ...expense, name: 'Mercado atualizado', amountCents: 1500 };
+      get.mockResolvedValue(updated);
+      list.mockResolvedValue({ cycle, expenses: [updated], totalCents: 1500 });
+      return updated;
+    });
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Detalhes de Mercado' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Editar' }));
+    const input = await screen.findByLabelText('Nome do gasto');
+    expect(screen.getByDisplayValue('Mercado')).toBeOnTheScreen();
+    expect(screen.getByDisplayValue('12,50')).toBeOnTheScreen();
+    await fireEvent.changeText(input, 'Mercado atualizado');
+    await fireEvent.changeText(screen.getByLabelText('Valor (R$)'), '15,00');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(screen).toHavePathname('/gasto-detalhes'));
+    expect(await screen.findByText('Mercado atualizado')).toBeOnTheScreen();
+    expect(edit).toHaveBeenCalledWith(
+      expense.id,
+      expect.objectContaining({ name: 'Mercado atualizado', amountCents: 1500 }),
+      todayLocal(),
+    );
+    await testRouter.back();
+    expect(
+      await screen.findByRole('button', { name: 'Detalhes de Mercado atualizado' }),
+    ).toBeOnTheScreen();
+  });
+
+  it('exclui somente após confirmar e atualiza o histórico', async () => {
+    const expense = exampleExpense();
+    const { cycle, list } = mockExpenseCycle([expense]);
+    jest.spyOn(ExpenseRepository.prototype, 'get').mockResolvedValue(expense);
+    jest.spyOn(ExpenseRepository.prototype, 'cycleFor').mockResolvedValue(cycle);
+    const cancel = jest
+      .spyOn(ExpenseRepository.prototype, 'cancel')
+      .mockImplementation(async () => {
+        list.mockResolvedValue({ cycle, expenses: [], totalCents: 0 });
+      });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Detalhes de Mercado' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Excluir' }));
+    expect(cancel).not.toHaveBeenCalled();
+    await act(async () => {
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((button) => button.text === 'Cancelar')
+        ?.onPress?.();
+    });
+    expect(cancel).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Excluir' }));
+    await act(async () => {
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((button) => button.text === 'Excluir')
+        ?.onPress?.();
+    });
+    expect(await screen.findByText('Nenhum gasto neste ciclo.')).toBeOnTheScreen();
+    expect(cancel).toHaveBeenCalledWith(expense.id);
+    alert.mockRestore();
+  });
+
+  it('busca sem acentos e mantém o total integral do ciclo', async () => {
+    mockExpenseCycle([
+      exampleExpense(),
+      {
+        ...exampleExpense(),
+        id: 'expense-2',
+        name: 'Farmácia',
+        categoryId: 'other-category',
+        amountCents: 750,
+      },
+    ]);
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    expect(await screen.findByRole('button', { name: 'Detalhes de Mercado' })).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText('Buscar gastos'), 'farmacia');
+    expect(screen.queryByRole('button', { name: 'Detalhes de Mercado' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Detalhes de Farmácia' })).toBeOnTheScreen();
+    expect(screen.getByText('1 de 2 gastos')).toBeOnTheScreen();
+    expect(screen.getByText(formatBRL(2000))).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Limpar filtros' }));
+    expect(screen.getByRole('button', { name: 'Detalhes de Mercado' })).toBeOnTheScreen();
+  });
+  it('aplica filtros de categoria e pagamento no mesmo ciclo', async () => {
+    mockExpenseCycle([
+      exampleExpense(),
+      {
+        ...exampleExpense(),
+        id: 'expense-2',
+        name: 'Transporte',
+        paymentMethod: 'pix',
+        accountId: expenseAccount.id,
+        categoryId: 'other-category',
+        amountCents: 750,
+      },
+    ]);
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Filtros' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Filtrar categoria' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Alimentação' }));
+    expect(screen.getByRole('button', { name: 'Detalhes de Mercado' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Detalhes de Transporte' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Filtrar pagamento' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Pix' }));
+    expect(screen.getByText('Nenhum gasto encontrado.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Limpar filtros' }));
+    expect(screen.getByRole('button', { name: 'Detalhes de Transporte' })).toBeOnTheScreen();
   });
 });

@@ -1,4 +1,6 @@
 import {
+  draftFromExpense,
+  hasExpenseDraftChanges,
   expenseFromDraft,
   formatExpenseAmount,
   newExpenseDraft,
@@ -57,5 +59,30 @@ describe('Formulário de gastos', () => {
   it('bloqueia data futura e crédito ainda não integrado', () => {
     expect(() => expenseFromDraft({ ...draft, date: '20/02/2027' }, today)).toThrow();
     expect(() => expenseFromDraft({ ...draft, paymentMethod: 'credit' }, today)).toThrow();
+  });
+});
+
+describe('Rascunho e edição de gastos', () => {
+  it('preserva valores exatos e referências históricas na edição', () => {
+    const input = expenseFromDraft({ ...draft, paymentMethod: 'pix', accountId }, today);
+    const initial = draftFromExpense(input);
+    expect(initial.amount).toBe('1.234,56');
+    expect(expenseFromDraft(initial, today)).toEqual(input);
+    expect(hasExpenseDraftChanges({ ...initial }, initial)).toBe(false);
+  });
+  it('detecta mudança em cada campo e não considera os padrões como preenchimento', () => {
+    const initial = newExpenseDraft(today);
+    expect(hasExpenseDraftChanges({ ...initial }, initial)).toBe(false);
+    for (const patch of [
+      { name: 'Mercado' },
+      { amount: '1' },
+      { date: '' },
+      { categoryId },
+      { paymentMethod: 'cash' as const },
+      { accountId },
+      { description: 'x' },
+    ]) {
+      expect(hasExpenseDraftChanges({ ...initial, ...patch }, initial)).toBe(true);
+    }
   });
 });

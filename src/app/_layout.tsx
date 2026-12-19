@@ -30,6 +30,7 @@ export default function RootLayout() {
           <Stack.Screen name="categorias" options={{ title: 'Categorias' }} />
           <Stack.Screen name="contas" options={{ title: 'Contas e bancos' }} />
           <Stack.Screen name="entradas" options={{ title: 'Entradas' }} />
+          <Stack.Screen name="gasto-formulario" options={{ title: 'Novo gasto' }} />
           <Stack.Screen name="gasto-detalhes" options={{ title: 'Detalhes do gasto' }} />
         </Stack>
       </DatabaseProvider>

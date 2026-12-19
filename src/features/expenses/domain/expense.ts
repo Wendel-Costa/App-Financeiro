@@ -62,3 +62,12 @@ export function assertManualExpense(input: ExpenseInput): void {
     throw new Error('Compras no crédito exigem integração com cartão e fatura.');
   if (input.kind !== 'expense') throw new Error('Investimentos exigem integração com aportes.');
 }
+
+export function canEditExpense(expense: Expense): boolean {
+  return (
+    !expense.cancelled &&
+    expense.origin === 'manual' &&
+    expense.kind === 'expense' &&
+    expense.paymentMethod !== 'credit'
+  );
+}

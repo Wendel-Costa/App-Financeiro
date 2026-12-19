@@ -1,23 +1,28 @@
-# Gastos — C14
+# Gastos — C15
 
-A aba Gastos permite consultar o total e os registros do ciclo financeiro selecionado, navegar entre ciclos anteriores e o atual, cadastrar despesas comuns e abrir seus detalhes. O período é resolvido pelas regras versionadas existentes; não há mês digitado manualmente. A consulta exclui gastos cancelados e usa ordenação cronológica decrescente. A interface utiliza FlatList para virtualizar os itens.
+A aba Gastos consulta o total e os registros do ciclo selecionado. A lista é virtualizada e permite navegar entre ciclos anteriores e o atual.
 
-## Cadastro
+## Cadastro e edição
 
-- O formulário inicia fechado. Ao escolher Novo gasto, a data inicial é a data civil local atual, o meio de pagamento inicial é Pix e os demais campos ficam vazios.
-- A data aceita DD/MM/AAAA e pode ser selecionada pelo calendário. Datas futuras são rejeitadas pelo domínio. A conversão mantém o formato YYYY-MM-DD no banco.
-- O valor aceita notação brasileira e é formatado ao perder o foco. A persistência usa centavos inteiros.
-- Categorias e contas ativas podem ser escolhidas ou criadas no próprio seletor. Após criar, o item é selecionado automaticamente. Esses cadastros são independentes: cancelar o gasto não exclui uma categoria ou conta recém-criada.
-- Dinheiro admite conta opcional; débito, Pix e boleto exigem uma conta ativa. Crédito fica visível, porém desabilitado até a integração com cartões e faturas. O tipo inicial é gasto comum; investimento será integrado ao módulo de aportes.
-- Salvar usa ExpenseRepository.create, com validação e transação existentes. Um bloqueio por referência evita gravações simultâneas por múltiplos toques. Após salvar, a listagem passa a mostrar o ciclo da data registrada. Cancelar fecha o formulário sem salvar a despesa.
-- Sem ciclo configurado, a aba oferece um atalho para configurações, sem exibir um total fictício.
+- Novo gasto e Editar abrem uma rota própria no Stack, sem exibir o histórico nem a barra de abas por trás. A data inicial é hoje e a forma de pagamento é Pix.
+- Salvar usa a persistência transacional existente. Ao salvar um novo gasto, retorna à aba; a edição retorna aos detalhes. A listagem recarrega ao ganhar foco e mostra o ciclo da última gravação.
+- O botão Cancelar, a seta do cabeçalho e a navegação de volta usam a mesma proteção de saída do Expo Router. Se houver mudança em algum campo, inclusive texto de uma nova categoria/conta ainda não salvo, a saída solicita confirmação. Um rascunho intacto não solicita confirmação. Durante gravações, a remoção da tela é bloqueada.
+- Categorias e contas aparecem como linhas de uma única caixa de seleção. É possível criar e selecionar um novo item ali; editar um gasto com categoria/conta arquivada mantém a referência existente. Categorias/contas já salvas são cadastros independentes e não são excluídas ao descartar o gasto.
+- O valor usa centavos inteiros. Datas futuras são rejeitadas. Dinheiro admite conta opcional; Pix, débito e boleto exigem conta. Crédito segue desabilitado até sua etapa própria.
+- Nos detalhes, editar e excluir são permitidos apenas para gastos manuais comuns ativos sem crédito. Excluir requer confirmação e cancela logicamente o registro; não apaga a linha do SQLite. Registros cancelados ficam fora da lista e do total.
+- Se a consulta ou gravação falhar, o aplicativo exibe o erro sem abandonar a edição.
 
-## Histórico e detalhes
+## Pesquisa e filtros
 
-A lista apresenta nome, valor, data, categoria, forma de pagamento e conta, quando aplicável. A página de detalhes exibe também tipo, origem, descrição e limites do ciclo. Categorias e contas arquivadas permanecem consultáveis nos registros históricos. A interface recarrega ao ganhar foco.
+A busca considera nome, descrição, categoria, conta e forma de pagamento, sem distinguir acentos ou maiúsculas. Filtros combináveis: categoria, conta (incluindo sem conta), pagamento; ordenação por data e valor. Categorias/contas arquivadas podem ser usadas para pesquisar o histórico. Todos os filtros se restringem ao ciclo exibido. O total do ciclo continua integral; o contador mostra a quantidade encontrada. Limpar filtros restaura a consulta padrão.
 
-A versão do esquema permanece 7. Não há migração ou dependência nova. Edição, exclusão, busca, filtros e ordenações adicionais ficam no C15; modelos rápidos no C16. Crédito, gastos fixos e investimentos serão integrados nas etapas correspondentes.
+Não há migração nem dependência nova; o esquema permanece na versão 7. Os fluxos integrados de crédito, gastos fixos e investimentos continuam reservados às próximas etapas.
 
-## Validação
+## Validação no celular
 
-Execute o bloco de verificações do projeto e teste a tela em um Android físico: configure um ciclo, cadastre uma despesa em dinheiro sem conta, cadastre uma despesa Pix criando categoria e conta no seletor, confirme os totais e os detalhes, alterne entre ciclos e reabra o aplicativo. Confira que cancelar não registra uma despesa e que crédito não pode ser escolhido nesta etapa.
+1. Abra Novo gasto: somente o formulário deve aparecer. Cancele intacto e confira que retorna sem aviso.
+2. Digite um nome, pressione voltar pelo celular, escolha Continuar e confira o nome; tente novamente e escolha Sair. Repita pela seta do cabeçalho e pelo botão Cancelar.
+3. Abra categoria e conta: as opções devem aparecer dentro do seletor, sem cartões individuais. Crie uma opção e salve um gasto.
+4. Abra os detalhes, edite valor/data, salve e confira o histórico/ciclo. Cancele uma edição antes de salvar.
+5. Exclua um gasto, recusando a primeira confirmação; confirme a segunda e confira o total.
+6. Pesquise, combine filtros e altere a ordenação. Limpe os filtros. Navegue para um ciclo anterior e use o botão Ciclo atual.

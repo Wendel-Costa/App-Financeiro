@@ -1,8 +1,8 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
 import { addDays, formatDateBR, todayLocal } from '../../../core/dates/dates';
 import { formatBRL } from '../../../core/money/money';
@@ -13,12 +13,18 @@ import type { Account } from '../../accounts/domain/account';
 import { AccountRepository } from '../../accounts/infrastructure/account-repository';
 import type { Category } from '../../categories/domain/category';
 import { CategoryRepository } from '../../categories/infrastructure/category-repository';
-import { CycleRuleRepository } from '../../financial-cycles/infrastructure/cycle-rule-repository';
 import type { FinancialCycle } from '../../financial-cycles/domain/financial-cycle';
+import { CycleRuleRepository } from '../../financial-cycles/infrastructure/cycle-rule-repository';
 import { PAYMENT_LABELS, type Expense } from '../domain/expense';
-import { expenseFromDraft, newExpenseDraft, type ExpenseDraft } from '../domain/expense-form';
+import {
+  DEFAULT_EXPENSE_FILTERS,
+  filterExpenses,
+  hasExpenseFilters,
+  type ExpenseFilters as FilterState,
+} from '../domain/expense-filters';
 import { ExpenseRepository } from '../infrastructure/expense-repository';
-import { ExpenseForm } from './ExpenseForm';
+import { consumeSavedExpenseDate } from './expense-navigation';
+import { ExpenseFilters } from './ExpenseFilters';
 
 type Snapshot = { cycle: FinancialCycle; expenses: Expense[]; totalCents: number };
 export default function ExpensesScreen() {
@@ -33,21 +39,29 @@ export default function ExpensesScreen() {
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [draft, setDraft] = useState<ExpenseDraft | null>(null);
   const [error, setError] = useState('');
-  const [formError, setFormError] = useState('');
   const [loadingState, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const [loadedRevision, setLoadedRevision] = useState(-1);
-  // Não exibe o resultado da consulta anterior enquanto uma atualização está pendente.
+  const [filters, setFilters] = useState<FilterState>({ ...DEFAULT_EXPENSE_FILTERS });
   const loading = loadingState || loadedRevision !== revision;
-  const locked = useRef(false);
+
   useFocusEffect(
     useCallback(() => {
       let active = true;
       setLoading(true);
       setError('');
+      const savedDate = consumeSavedExpenseDate();
+      if (savedDate !== null) {
+        const target = savedDate === todayLocal() ? null : savedDate;
+        setFilters({ ...DEFAULT_EXPENSE_FILTERS });
+        if (target !== anchor) {
+          setAnchor(target);
+          return () => {
+            active = false;
+          };
+        }
+      }
       async function load() {
         try {
           const [rules, cats, accts] = await Promise.all([
@@ -80,65 +94,24 @@ export default function ExpensesScreen() {
       };
     }, [repo, cycleRepo, categoryRepo, accountRepo, anchor, revision]),
   );
-  function update(patch: Partial<ExpenseDraft>) {
-    setDraft((old) => (old ? { ...old, ...patch } : old));
-    setFormError('');
-  }
-  async function createNamed(kind: 'category' | 'account', name: string) {
-    if (locked.current) throw new Error('Aguarde a operação atual.');
-    locked.current = true;
-    setBusy(true);
-    try {
-      if (kind === 'category') {
-        const item = await categoryRepo.create(name);
-        setCategories((old) => [...old, item]);
-        update({ categoryId: item.id });
-      } else {
-        const item = await accountRepo.create(name);
-        setAccounts((old) => [...old, item]);
-        update({ accountId: item.id });
-      }
-    } finally {
-      locked.current = false;
-      setBusy(false);
-    }
-  }
-  async function save() {
-    if (!draft || locked.current) return;
-    locked.current = true;
-    setBusy(true);
-    setFormError('');
-    try {
-      const today = todayLocal();
-      const value = expenseFromDraft(draft, today);
-      const saved = await repo.create(value, today);
-      setDraft(null);
-      setAnchor(saved.date === today ? null : saved.date);
-      setRevision((old) => old + 1);
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Não foi possível salvar o gasto.');
-    } finally {
-      locked.current = false;
-      setBusy(false);
-    }
-  }
-  const blocked = busy || loading || draft !== null;
+
+  const visible = useMemo(
+    () => filterExpenses(snapshot?.expenses ?? [], filters, categories, accounts),
+    [snapshot, filters, categories, accounts],
+  );
+  const filtered = hasExpenseFilters(filters);
   const header = (
     <View style={styles.header}>
       <View style={styles.row}>
         <AppText variant="title" style={styles.grow}>
           Gastos
         </AppText>
-        {configured && !error && !loading && !draft ? (
+        {configured && !error && !loading ? (
           <CompactAction
             title="+ Novo gasto"
             filled
             accent
-            disabled={busy}
-            onPress={() => {
-              setDraft(newExpenseDraft(todayLocal()));
-              setFormError('');
-            }}
+            onPress={() => router.push('/gasto-formulario')}
           />
         ) : null}
       </View>
@@ -162,67 +135,84 @@ export default function ExpensesScreen() {
         </AppCard>
       ) : null}
       {!loading && !error && snapshot ? (
-        <AppCard style={styles.header}>
-          <View style={styles.row}>
-            <CompactAction
-              title="‹"
-              accessibilityLabel="Ciclo anterior"
-              disabled={blocked || snapshot.cycle.start === '0001-01-01'}
-              onPress={() => setAnchor(addDays(snapshot.cycle.start, -1))}
-            />
-            <View style={styles.grow}>
-              <AppText variant="label" style={styles.center}>
-                {String(snapshot.cycle.referenceMonth.month).padStart(2, '0')}/
-                {snapshot.cycle.referenceMonth.year}
-              </AppText>
-              <AppText variant="caption" tone="secondary" style={styles.center}>
-                {formatDateBR(snapshot.cycle.start)} – {formatDateBR(snapshot.cycle.endInclusive)}
-              </AppText>
+        <>
+          <AppCard style={styles.header}>
+            <View style={styles.row}>
+              <CompactAction
+                title="‹"
+                accessibilityLabel="Ciclo anterior"
+                disabled={snapshot.cycle.start === '0001-01-01'}
+                onPress={() => {
+                  setLoading(true);
+                  setAnchor(addDays(snapshot.cycle.start, -1));
+                }}
+              />
+              <View style={styles.grow}>
+                <AppText variant="label" style={styles.center}>
+                  {String(snapshot.cycle.referenceMonth.month).padStart(2, '0')}/
+                  {snapshot.cycle.referenceMonth.year}
+                </AppText>
+                <AppText variant="caption" tone="secondary" style={styles.center}>
+                  {formatDateBR(snapshot.cycle.start)} – {formatDateBR(snapshot.cycle.endInclusive)}
+                </AppText>
+              </View>
+              <CompactAction
+                title="›"
+                accessibilityLabel="Próximo ciclo"
+                disabled={snapshot.cycle.endExclusive > todayLocal()}
+                onPress={() => {
+                  setLoading(true);
+                  setAnchor(snapshot.cycle.endExclusive);
+                }}
+              />
             </View>
-            <CompactAction
-              title="›"
-              accessibilityLabel="Próximo ciclo"
-              disabled={blocked || snapshot.cycle.endExclusive > todayLocal()}
-              onPress={() => setAnchor(snapshot.cycle.endExclusive)}
-            />
-          </View>
-          <AppText variant="caption" tone="secondary">
-            Total do ciclo
-          </AppText>
-          <AppText variant="title">{formatBRL(snapshot.totalCents)}</AppText>
-          {anchor !== null ? (
-            <CompactAction title="Ciclo atual" disabled={blocked} onPress={() => setAnchor(null)} />
-          ) : null}
-        </AppCard>
-      ) : null}
-      {draft ? (
-        <AppCard>
-          <ExpenseForm
-            draft={draft}
-            onChange={update}
+            <View style={styles.row}>
+              <View style={styles.grow}>
+                <AppText variant="caption" tone="secondary">
+                  Total do ciclo
+                </AppText>
+                <AppText variant="title">{formatBRL(snapshot.totalCents)}</AppText>
+              </View>
+              {anchor !== null &&
+              (todayLocal() < snapshot.cycle.start ||
+                todayLocal() >= snapshot.cycle.endExclusive) ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Ciclo atual"
+                  onPress={() => {
+                    setLoading(true);
+                    setAnchor(null);
+                  }}
+                  style={({ pressed }) => [styles.current, pressed && styles.pressed]}
+                >
+                  <AppText variant="caption" tone="accent">
+                    Ciclo atual
+                  </AppText>
+                </Pressable>
+              ) : null}
+            </View>
+          </AppCard>
+          <AppText variant="heading">Histórico</AppText>
+          <ExpenseFilters
+            value={filters}
+            onChange={setFilters}
             categories={categories}
             accounts={accounts}
-            onCreateCategory={(name) => createNamed('category', name)}
-            onCreateAccount={(name) => createNamed('account', name)}
-            busy={busy}
-            error={formError}
-            onSave={() => {
-              void save();
-            }}
-            onCancel={() => {
-              setDraft(null);
-              setFormError('');
-            }}
           />
-        </AppCard>
+          {filtered ? (
+            <AppText variant="caption" tone="secondary">
+              {visible.length} de {snapshot.expenses.length} gastos
+            </AppText>
+          ) : null}
+        </>
       ) : null}
-      {!loading && !error && snapshot ? <AppText variant="heading">Histórico</AppText> : null}
     </View>
   );
+
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.safe}>
       <FlatList
-        data={loading || error ? [] : (snapshot?.expenses ?? [])}
+        data={loading || error ? [] : visible}
         keyExtractor={(item) => item.id}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
@@ -231,7 +221,9 @@ export default function ExpensesScreen() {
         ListEmptyComponent={
           !loading && !error && snapshot ? (
             <AppText variant="caption" tone="secondary">
-              Nenhum gasto neste ciclo.
+              {filtered && snapshot.expenses.length > 0
+                ? 'Nenhum gasto encontrado.'
+                : 'Nenhum gasto neste ciclo.'}
             </AppText>
           ) : undefined
         }
@@ -240,8 +232,6 @@ export default function ExpensesScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Detalhes de ${item.name}`}
-            disabled={blocked}
-            accessibilityState={{ disabled: blocked }}
             onPress={() => router.push({ pathname: '/gasto-detalhes', params: { id: item.id } })}
             style={({ pressed }) => [styles.item, pressed && styles.pressed]}
           >
@@ -274,6 +264,12 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   grow: { flex: 1 },
   center: { textAlign: 'center' },
+  current: {
+    paddingHorizontal: spacing.xs,
+    minHeight: dimensions.minimumTouchTarget,
+    justifyContent: 'center',
+    borderRadius: radius.sm,
+  },
   item: {
     backgroundColor: colors.surface,
     borderWidth: 1,

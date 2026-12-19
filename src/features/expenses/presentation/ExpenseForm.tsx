@@ -11,6 +11,7 @@ import {
 } from '../../../core/dates/dates';
 import { AppText } from '../../../shared/components';
 import { CompactAction } from '../../../shared/components/CompactAction';
+import { SelectMenu, type SelectOption } from '../../../shared/components/SelectMenu';
 import { colors, dimensions, radius, spacing } from '../../../theme';
 import type { Account } from '../../accounts/domain/account';
 import type { Category } from '../../categories/domain/category';
@@ -24,6 +25,7 @@ function Choice({
   value,
   onChange,
   onCreate,
+  onPendingChange,
   optional = false,
   busy,
 }: {
@@ -32,6 +34,7 @@ function Choice({
   value: string | null;
   onChange: (id: string | null) => void;
   onCreate: (name: string) => Promise<void>;
+  onPendingChange: (pending: boolean) => void;
   optional?: boolean;
   busy: boolean;
 }) {
@@ -41,124 +44,97 @@ function Choice({
   const [error, setError] = useState('');
   const selected = items.find((item) => item.id === value);
   const singular = label === 'Categoria' ? 'categoria' : 'conta';
+  const options: SelectOption[] = items
+    .filter((item) => !item.archived || item.id === value)
+    .map((item) => ({ id: item.id, name: item.name + (item.archived ? ' (arquivada)' : '') }));
+  if (optional) options.unshift({ id: null, name: 'Sem conta' });
+  function resetCreation() {
+    setCreating(false);
+    setName('');
+    setError('');
+    onPendingChange(false);
+  }
   async function create() {
     try {
       setError('');
       await onCreate(name);
-      setCreating(false);
+      resetCreation();
       setOpen(false);
-      setName('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível criar.');
     }
   }
   return (
-    <View style={styles.field}>
-      <AppText variant="label">{label}</AppText>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ expanded: open, disabled: busy }}
-        disabled={busy}
-        onPress={() => {
-          setOpen(!open);
-          setCreating(false);
-          setError('');
-        }}
-        style={styles.choice}
-      >
-        <AppText style={styles.grow}>
-          {selected?.name ?? (optional ? 'Sem conta' : 'Selecionar')}
-        </AppText>
-        <Ionicons
-          name={open ? 'chevron-up' : 'chevron-down'}
-          size={18}
-          color={colors.textSecondary}
-        />
-      </Pressable>
-      {open ? (
-        <View style={styles.field}>
-          {optional ? (
-            <CompactAction
-              title="Sem conta"
-              disabled={busy}
-              onPress={() => {
-                onChange(null);
-                setOpen(false);
+    <SelectMenu
+      label={label}
+      display={
+        selected
+          ? selected.name + (selected.archived ? ' (arquivada)' : '')
+          : value
+            ? 'Indisponível'
+            : optional
+              ? 'Sem conta'
+              : 'Selecionar'
+      }
+      value={value}
+      options={options}
+      expanded={open}
+      disabled={busy}
+      onToggle={() => setOpen(!open)}
+      onSelect={(id) => {
+        onChange(id);
+        setOpen(false);
+        resetCreation();
+      }}
+      footer={
+        creating ? (
+          <>
+            <TextInput
+              accessibilityLabel={`Nome da ${singular}`}
+              value={name}
+              onChangeText={(text) => {
+                setName(text);
+                onPendingChange(text.length > 0);
               }}
+              editable={!busy}
+              maxLength={80}
+              style={styles.input}
             />
-          ) : null}
-          {items
-            .filter((item) => !item.archived)
-            .map((item) => (
-              <Pressable
-                key={item.id}
-                accessibilityRole="button"
-                accessibilityState={{ selected: item.id === value, disabled: busy }}
+            <View style={styles.row}>
+              <CompactAction
+                title="Salvar"
+                accessibilityLabel={`Salvar ${singular}`}
+                filled
+                accent
                 disabled={busy}
                 onPress={() => {
-                  onChange(item.id);
-                  setOpen(false);
-                  setCreating(false);
+                  void create();
                 }}
-                style={styles.choice}
-              >
-                <AppText style={styles.grow}>{item.name}</AppText>
-                {item.id === value ? (
-                  <Ionicons name="checkmark" size={18} color={colors.accent} />
-                ) : null}
-              </Pressable>
-            ))}
-          {creating ? (
-            <>
-              <TextInput
-                accessibilityLabel={`Nome da ${singular}`}
-                value={name}
-                onChangeText={setName}
-                editable={!busy}
-                maxLength={80}
-                style={styles.input}
               />
-              <View style={styles.row}>
-                <CompactAction
-                  title="Salvar"
-                  accessibilityLabel={`Salvar ${singular}`}
-                  filled
-                  accent
-                  disabled={busy}
-                  onPress={() => {
-                    void create();
-                  }}
-                />
-                <CompactAction
-                  title="Cancelar"
-                  accessibilityLabel={`Cancelar ${singular}`}
-                  filled
-                  disabled={busy}
-                  onPress={() => {
-                    setCreating(false);
-                    setError('');
-                    setName('');
-                  }}
-                />
-              </View>
-              {error ? (
-                <AppText tone="error" variant="caption">
-                  {error}
-                </AppText>
-              ) : null}
-            </>
-          ) : (
-            <CompactAction
-              title={`+ Nova ${singular}`}
-              disabled={busy}
-              accent
-              onPress={() => setCreating(true)}
-            />
-          )}
-        </View>
-      ) : null}
-    </View>
+              <CompactAction
+                title="Cancelar"
+                accessibilityLabel={`Cancelar ${singular}`}
+                filled
+                disabled={busy}
+                onPress={resetCreation}
+              />
+            </View>
+            {error ? (
+              <AppText tone="error" variant="caption">
+                {error}
+              </AppText>
+            ) : null}
+          </>
+        ) : (
+          <CompactAction
+            title={`+ Nova ${singular}`}
+            disabled={busy}
+            accent
+            onPress={() => setCreating(true)}
+          />
+        )
+      }
+    />
   );
 }
 function DateField({
@@ -297,6 +273,8 @@ type Props = {
   onCreateAccount: (name: string) => Promise<void>;
   onSave: () => void;
   onCancel: () => void;
+  onPendingCategory: (pending: boolean) => void;
+  onPendingAccount: (pending: boolean) => void;
   busy: boolean;
   error: string;
 };
@@ -309,6 +287,8 @@ export function ExpenseForm({
   onCreateAccount,
   onSave,
   onCancel,
+  onPendingCategory,
+  onPendingAccount,
   busy,
   error,
 }: Props) {
@@ -347,6 +327,7 @@ export function ExpenseForm({
         value={draft.categoryId}
         onChange={(categoryId) => onChange({ categoryId })}
         onCreate={onCreateCategory}
+        onPendingChange={onPendingCategory}
         busy={busy}
       />
       <View style={styles.field}>
@@ -372,17 +353,14 @@ export function ExpenseForm({
             </Pressable>
           ))}
         </View>
-        <AppText variant="caption" tone="secondary">
-          Crédito disponível em uma próxima etapa.
-        </AppText>
       </View>
       <Choice
-        key={draft.paymentMethod === 'cash' ? 'optional' : 'required'}
         label="Conta"
         items={accounts}
         value={draft.accountId}
         onChange={(accountId) => onChange({ accountId })}
         onCreate={onCreateAccount}
+        onPendingChange={onPendingAccount}
         optional={draft.paymentMethod === 'cash'}
         busy={busy}
       />
@@ -424,16 +402,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     color: colors.text,
     fontSize: 16,
-  },
-  choice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: dimensions.minimumTouchTarget,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.sm,
   },
   chip: {
     minHeight: dimensions.minimumTouchTarget,

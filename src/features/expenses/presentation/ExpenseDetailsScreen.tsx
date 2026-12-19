@@ -1,6 +1,6 @@
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
 import { formatDateBR } from '../../../core/dates/dates';
 import { formatBRL } from '../../../core/money/money';
@@ -10,7 +10,7 @@ import { colors, spacing } from '../../../theme';
 import { AccountRepository } from '../../accounts/infrastructure/account-repository';
 import { CategoryRepository } from '../../categories/infrastructure/category-repository';
 import type { FinancialCycle } from '../../financial-cycles/domain/financial-cycle';
-import { PAYMENT_LABELS, type Expense } from '../domain/expense';
+import { canEditExpense, PAYMENT_LABELS, type Expense } from '../domain/expense';
 import { ExpenseRepository } from '../infrastructure/expense-repository';
 
 type Details = { expense: Expense; cycle: FinancialCycle; category: string; account: string };
@@ -32,6 +32,7 @@ function Field({ label, value }: { label: string; value: string }) {
   );
 }
 export default function ExpenseDetailsScreen() {
+  const router = useRouter();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const session = useDatabase();
   const repo = useMemo(() => new ExpenseRepository(session), [session]);
@@ -42,11 +43,61 @@ export default function ExpenseDetailsScreen() {
   const [revision, setRevision] = useState(0);
   const [loadedRevision, setLoadedRevision] = useState(-1);
   const refreshing = loadedRevision !== revision;
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const locked = useRef(false);
+  const confirming = useRef(false);
+  const disablePrevention = usePreventRemove(busy);
+  async function remove(expense: Expense) {
+    if (locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    setActionError('');
+    try {
+      await repo.cancel(expense.id);
+      setBusy(false);
+      disablePrevention();
+      if (router.canGoBack()) router.back();
+      else router.replace('/gastos');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Não foi possível excluir o gasto.');
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+  }
+  function confirmRemoval(expense: Expense) {
+    if (locked.current || confirming.current) return;
+    confirming.current = true;
+    Alert.alert(
+      'Excluir gasto?',
+      'O gasto será retirado do histórico e do total do ciclo.',
+      [
+        {
+          text: 'Cancelar',
+          style: 'cancel',
+          onPress: () => {
+            confirming.current = false;
+          },
+        },
+        {
+          text: 'Excluir',
+          style: 'destructive',
+          onPress: () => {
+            confirming.current = false;
+            void remove(expense);
+          },
+        },
+      ],
+      { cancelable: false },
+    );
+  }
   useFocusEffect(
     useCallback(() => {
       let active = true;
       setData(null);
       setError('');
+      setActionError('');
       async function load() {
         try {
           if (typeof id !== 'string' || !id) {
@@ -121,9 +172,40 @@ export default function ExpenseDetailsScreen() {
               value={`${formatDateBR(data.cycle.start)} – ${formatDateBR(data.cycle.endInclusive)}`}
             />
           </AppCard>
+          {actionError ? (
+            <AppText tone="error" accessibilityLiveRegion="polite">
+              {actionError}
+            </AppText>
+          ) : null}
+          {canEditExpense(data.expense) ? (
+            <View style={styles.actions}>
+              <CompactAction
+                title="Editar"
+                filled
+                accent
+                disabled={busy}
+                onPress={() =>
+                  router.push({ pathname: '/gasto-formulario', params: { id: data.expense.id } })
+                }
+              />
+              <CompactAction
+                title="Excluir"
+                filled
+                disabled={busy}
+                onPress={() => confirmRemoval(data.expense)}
+              />
+            </View>
+          ) : null}
+          {busy ? (
+            <ActivityIndicator accessibilityLabel="Excluindo gasto" color={colors.accent} />
+          ) : null}
         </>
       ) : null}
     </ScreenContainer>
   );
 }
-const styles = StyleSheet.create({ card: { gap: spacing.md }, field: { gap: spacing.xs } });
+const styles = StyleSheet.create({
+  card: { gap: spacing.md },
+  field: { gap: spacing.xs },
+  actions: { flexDirection: 'row', gap: spacing.sm },
+});
