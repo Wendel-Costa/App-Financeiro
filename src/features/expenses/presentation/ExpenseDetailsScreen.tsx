@@ -1,0 +1,129 @@
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { useDatabase } from '../../../core/database/DatabaseProvider';
+import { formatDateBR } from '../../../core/dates/dates';
+import { formatBRL } from '../../../core/money/money';
+import { AppCard, AppText, ScreenContainer } from '../../../shared/components';
+import { CompactAction } from '../../../shared/components/CompactAction';
+import { colors, spacing } from '../../../theme';
+import { AccountRepository } from '../../accounts/infrastructure/account-repository';
+import { CategoryRepository } from '../../categories/infrastructure/category-repository';
+import type { FinancialCycle } from '../../financial-cycles/domain/financial-cycle';
+import { PAYMENT_LABELS, type Expense } from '../domain/expense';
+import { ExpenseRepository } from '../infrastructure/expense-repository';
+
+type Details = { expense: Expense; cycle: FinancialCycle; category: string; account: string };
+const ORIGINS: Record<Expense['origin'], string> = {
+  manual: 'Manual',
+  template: 'Gasto rápido',
+  fixed: 'Gasto fixo',
+  system: 'Sistema',
+  import: 'Importação',
+};
+function Field({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.field}>
+      <AppText variant="caption" tone="secondary">
+        {label}
+      </AppText>
+      <AppText>{value}</AppText>
+    </View>
+  );
+}
+export default function ExpenseDetailsScreen() {
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const session = useDatabase();
+  const repo = useMemo(() => new ExpenseRepository(session), [session]);
+  const categories = useMemo(() => new CategoryRepository(session), [session]);
+  const accounts = useMemo(() => new AccountRepository(session), [session]);
+  const [data, setData] = useState<Details | null>(null);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [loadedRevision, setLoadedRevision] = useState(-1);
+  const refreshing = loadedRevision !== revision;
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      setData(null);
+      setError('');
+      async function load() {
+        try {
+          if (typeof id !== 'string' || !id) {
+            if (active) setError('Gasto não encontrado.');
+            return;
+          }
+          const expense = await repo.get(id);
+          if (expense.cancelled) throw new Error('Gasto não encontrado.');
+          const [cycle, cats, accts] = await Promise.all([
+            repo.cycleFor(id),
+            categories.list(true),
+            accounts.list(true),
+          ]);
+          const category = cats.find((c) => c.id === expense.categoryId);
+          const account = accts.find((a) => a.id === expense.accountId);
+          if (active)
+            setData({
+              expense,
+              cycle,
+              category: category
+                ? `${category.name}${category.archived ? ' (arquivada)' : ''}`
+                : 'Categoria indisponível',
+              account: expense.accountId
+                ? account
+                  ? `${account.name}${account.archived ? ' (arquivada)' : ''}`
+                  : 'Conta indisponível'
+                : 'Sem conta',
+            });
+        } catch (err) {
+          if (active)
+            setError(err instanceof Error ? err.message : 'Não foi possível carregar o gasto.');
+        } finally {
+          if (active) setLoadedRevision(revision);
+        }
+      }
+      void load();
+      return () => {
+        active = false;
+      };
+    }, [id, repo, categories, accounts, revision]),
+  );
+  return (
+    <ScreenContainer includeTopInset={false} includeBottomInset>
+      {!refreshing && error ? (
+        <>
+          <AppText tone="error">{error}</AppText>
+          <CompactAction title="Tentar novamente" onPress={() => setRevision((old) => old + 1)} />
+        </>
+      ) : null}
+      {refreshing || (!data && !error) ? (
+        <ActivityIndicator accessibilityLabel="Carregando gasto" color={colors.accent} />
+      ) : null}
+      {!refreshing && data ? (
+        <>
+          <AppCard style={styles.card}>
+            <AppText variant="heading">{data.expense.name}</AppText>
+            <AppText variant="title">{formatBRL(data.expense.amountCents)}</AppText>
+            <Field label="Data" value={formatDateBR(data.expense.date)} />
+            <Field label="Categoria" value={data.category} />
+            <Field label="Forma de pagamento" value={PAYMENT_LABELS[data.expense.paymentMethod]} />
+            <Field label="Conta" value={data.account} />
+            <Field
+              label="Tipo"
+              value={data.expense.kind === 'expense' ? 'Gasto comum' : 'Investimento'}
+            />
+            <Field label="Origem" value={ORIGINS[data.expense.origin]} />
+            {data.expense.description ? (
+              <Field label="Descrição" value={data.expense.description} />
+            ) : null}
+            <Field
+              label="Ciclo financeiro"
+              value={`${formatDateBR(data.cycle.start)} – ${formatDateBR(data.cycle.endInclusive)}`}
+            />
+          </AppCard>
+        </>
+      ) : null}
+    </ScreenContainer>
+  );
+}
+const styles = StyleSheet.create({ card: { gap: spacing.md }, field: { gap: spacing.xs } });

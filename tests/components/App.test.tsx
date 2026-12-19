@@ -13,6 +13,13 @@ import SettingsRoute from '../../src/app/configuracoes';
 import CategoriesRoute from '../../src/app/categorias';
 import AccountsRoute from '../../src/app/contas';
 import IncomeRoute from '../../src/app/entradas';
+import ExpenseDetailsRoute from '../../src/app/gasto-detalhes';
+import { ExpenseRepository } from '../../src/features/expenses/infrastructure/expense-repository';
+import { CycleRuleRepository } from '../../src/features/financial-cycles/infrastructure/cycle-rule-repository';
+import { CategoryRepository } from '../../src/features/categories/infrastructure/category-repository';
+import { AccountRepository } from '../../src/features/accounts/infrastructure/account-repository';
+import { formatBRL } from '../../src/core/money/money';
+import type { Expense } from '../../src/features/expenses/domain/expense';
 import appConfig from '../../app.json';
 import { FinancialSettingsRepository } from '../../src/features/settings/infrastructure/financial-settings-repository';
 import { resolveFinancialCycle } from '../../src/features/financial-cycles/domain/financial-cycle';
@@ -96,6 +103,23 @@ jest.mock('../../src/features/financial-cycles/infrastructure/cycle-rule-reposit
   },
 }));
 
+jest.mock('../../src/features/expenses/infrastructure/expense-repository', () => ({
+  ExpenseRepository: class {
+    async listForCycle() {
+      throw new Error('Mock de ciclo não configurado.');
+    }
+    async create() {
+      throw new Error('Mock de criação não configurado.');
+    }
+    async get() {
+      throw new Error('Mock de detalhes não configurado.');
+    }
+    async cycleFor() {
+      throw new Error('Mock de ciclo não configurado.');
+    }
+  },
+}));
+
 const routes = {
   _layout: RootLayout,
   '(tabs)/_layout': TabLayout,
@@ -108,6 +132,7 @@ const routes = {
   categorias: CategoriesRoute,
   contas: AccountsRoute,
   entradas: IncomeRoute,
+  'gasto-detalhes': ExpenseDetailsRoute,
 };
 
 describe('Navegação principal', () => {
@@ -297,5 +322,144 @@ describe('Entradas', () => {
     expect(screen.getByLabelText('Valor (R$)')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Cancelar' }));
     expect(screen.queryByLabelText('Valor (R$)')).toBeNull();
+  });
+});
+
+const expenseCategory = {
+  id: '00000000-0000-4000-8000-000000000001',
+  name: 'Alimentação',
+  archived: false,
+};
+const expenseAccount = {
+  id: '00000000-0000-4000-8000-000000000002',
+  name: 'Banco exemplo',
+  archived: false,
+};
+const expenseRules = [{ startDay: 20, effectiveFrom: null }];
+const exampleExpense = (): Expense => ({
+  id: 'expense-1',
+  date: todayLocal(),
+  name: 'Mercado',
+  categoryId: expenseCategory.id,
+  accountId: null,
+  paymentMethod: 'cash',
+  amountCents: 1250,
+  description: 'Compras da semana',
+  kind: 'expense',
+  origin: 'manual',
+  cancelled: false,
+  createdAt: '2026-01-01T12:00:00Z',
+  updatedAt: '2026-01-01T12:00:00Z',
+});
+function mockExpenseCycle(expenses: Expense[] = []) {
+  const cycle = resolveFinancialCycle(todayLocal(), expenseRules);
+  jest.spyOn(CycleRuleRepository.prototype, 'list').mockResolvedValue(expenseRules);
+  jest.spyOn(CategoryRepository.prototype, 'list').mockResolvedValue([expenseCategory]);
+  jest.spyOn(AccountRepository.prototype, 'list').mockResolvedValue([]);
+  const list = jest.spyOn(ExpenseRepository.prototype, 'listForCycle').mockResolvedValue({
+    cycle,
+    expenses,
+    totalCents: expenses.reduce((total, e) => total + e.amountCents, 0),
+  });
+  return { cycle, list };
+}
+describe('Cadastro e listagem de gastos', () => {
+  it('orienta configurar o ciclo se ainda não existe regra', async () => {
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    expect(await screen.findByRole('button', { name: 'Configurar ciclo' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: '+ Novo gasto' })).toBeNull();
+  });
+  it('abre e cancela o cadastro sem registrar gasto', async () => {
+    mockExpenseCycle();
+    const create = jest.spyOn(ExpenseRepository.prototype, 'create');
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    expect(await screen.findByText('Nenhum gasto neste ciclo.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: '+ Novo gasto' }));
+    expect(screen.getByLabelText('Nome do gasto')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByLabelText('Nome do gasto')).toBeNull();
+    expect(create).not.toHaveBeenCalled();
+  });
+  it('salva gasto em dinheiro sem conta e atualiza o total', async () => {
+    const { cycle, list } = mockExpenseCycle();
+    const expense = exampleExpense();
+    const create = jest
+      .spyOn(ExpenseRepository.prototype, 'create')
+      .mockImplementation(async () => {
+        list.mockResolvedValue({ cycle, expenses: [expense], totalCents: expense.amountCents });
+        return expense;
+      });
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    await fireEvent.press(await screen.findByRole('button', { name: '+ Novo gasto' }));
+    await fireEvent.changeText(screen.getByLabelText('Nome do gasto'), 'Mercado');
+    await fireEvent.changeText(screen.getByLabelText('Valor (R$)'), '12,50');
+    await fireEvent.press(screen.getByRole('button', { name: 'Categoria' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Alimentação' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Dinheiro' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByRole('button', { name: 'Detalhes de Mercado' })).toBeOnTheScreen();
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Mercado',
+        amountCents: 1250,
+        paymentMethod: 'cash',
+        accountId: null,
+      }),
+      todayLocal(),
+    );
+    expect(screen.getAllByText(formatBRL(1250)).length).toBe(2);
+  });
+  it('cria categoria e conta no formulário e seleciona os itens novos', async () => {
+    mockExpenseCycle();
+    const category = {
+      ...expenseCategory,
+      id: '00000000-0000-4000-8000-000000000003',
+      name: 'Faculdade',
+    };
+    jest.spyOn(CategoryRepository.prototype, 'create').mockResolvedValue(category);
+    jest.spyOn(AccountRepository.prototype, 'create').mockResolvedValue(expenseAccount);
+    const create = jest.spyOn(ExpenseRepository.prototype, 'create').mockResolvedValue({
+      ...exampleExpense(),
+      categoryId: category.id,
+      accountId: expenseAccount.id,
+      paymentMethod: 'pix',
+    });
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    await fireEvent.press(await screen.findByRole('button', { name: '+ Novo gasto' }));
+    await fireEvent.changeText(screen.getByLabelText('Nome do gasto'), 'Mercado');
+    await fireEvent.changeText(screen.getByLabelText('Valor (R$)'), '12,50');
+    await fireEvent.press(screen.getByRole('button', { name: 'Categoria' }));
+    await fireEvent.press(screen.getByRole('button', { name: '+ Nova categoria' }));
+    await fireEvent.changeText(screen.getByLabelText('Nome da categoria'), 'Faculdade');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar categoria' }));
+    expect(await screen.findByText('Faculdade')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Conta' }));
+    await fireEvent.press(screen.getByRole('button', { name: '+ Nova conta' }));
+    await fireEvent.changeText(screen.getByLabelText('Nome da conta'), 'Banco exemplo');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar conta' }));
+    expect(await screen.findByText('Banco exemplo')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          categoryId: category.id,
+          accountId: expenseAccount.id,
+          paymentMethod: 'pix',
+        }),
+        todayLocal(),
+      ),
+    );
+  });
+  it('navega para detalhes e recupera a descrição e a origem', async () => {
+    const expense = exampleExpense();
+    const { cycle } = mockExpenseCycle([expense]);
+    jest.spyOn(ExpenseRepository.prototype, 'get').mockResolvedValue(expense);
+    jest.spyOn(ExpenseRepository.prototype, 'cycleFor').mockResolvedValue(cycle);
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Detalhes de Mercado' }));
+    await waitFor(() => expect(screen).toHavePathname('/gasto-detalhes'));
+    expect(await screen.findByText('Compras da semana')).toBeOnTheScreen();
+    expect(screen.getByText('Manual')).toBeOnTheScreen();
+    expect(screen.getByText('Sem conta')).toBeOnTheScreen();
   });
 });

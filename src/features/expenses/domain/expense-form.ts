@@ -1,0 +1,59 @@
+import { formatDateBR, parseFinancialDate } from '../../../core/dates/dates';
+import { formatBRL, parseBRL } from '../../../core/money/money';
+import {
+  assertManualExpense,
+  validateExpense,
+  type ExpenseInput,
+  type PaymentMethod,
+} from './expense';
+
+export type ExpenseDraft = {
+  date: string;
+  name: string;
+  amount: string;
+  categoryId: string | null;
+  paymentMethod: PaymentMethod;
+  accountId: string | null;
+  description: string;
+};
+export function newExpenseDraft(today: string): ExpenseDraft {
+  return {
+    date: formatDateBR(today),
+    name: '',
+    amount: '',
+    categoryId: null,
+    paymentMethod: 'pix',
+    accountId: null,
+    description: '',
+  };
+}
+export function parseExpenseDate(value: string): string {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
+  if (!match) throw new Error('Informe a data no formato DD/MM/AAAA.');
+  return parseFinancialDate(`${match[3]}-${match[2]}-${match[1]}`);
+}
+export function formatExpenseAmount(value: string): string {
+  try {
+    return formatBRL(parseBRL(value)).replace('R$ ', '');
+  } catch {
+    return value;
+  }
+}
+export function expenseFromDraft(draft: ExpenseDraft, today: string): ExpenseInput {
+  if (!draft.categoryId) throw new Error('Selecione uma categoria.');
+  const input = validateExpense(
+    {
+      date: parseExpenseDate(draft.date),
+      name: draft.name,
+      amountCents: parseBRL(draft.amount),
+      categoryId: draft.categoryId,
+      paymentMethod: draft.paymentMethod,
+      accountId: draft.accountId,
+      description: draft.description,
+      kind: 'expense',
+    },
+    today,
+  );
+  assertManualExpense(input);
+  return input;
+}
