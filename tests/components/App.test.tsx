@@ -18,6 +18,9 @@ import ExpenseDetailsRoute from '../../src/app/gasto-detalhes';
 import ExpenseEditorRoute from '../../src/app/gasto-formulario';
 import TemplatesRoute from '../../src/app/gastos-rapidos';
 import TemplateEditorRoute from '../../src/app/gasto-modelo-formulario';
+import CardsRoute from '../../src/app/cartoes';
+import CardEditorRoute from '../../src/app/cartao-formulario';
+import { CreditCardRepository } from '../../src/features/credit-cards/infrastructure/credit-card-repository';
 import QuickExpenseRoute from '../../src/app/gasto-rapido';
 import { ExpenseTemplateRepository } from '../../src/features/expense-templates/infrastructure/expense-template-repository';
 import type { ExpenseTemplate } from '../../src/features/expense-templates/domain/expense-template';
@@ -89,6 +92,25 @@ jest.mock('../../src/features/accounts/infrastructure/account-repository', () =>
   },
 }));
 
+jest.mock('../../src/features/credit-cards/infrastructure/credit-card-repository', () => ({
+  CreditCardRepository: class {
+    async list() {
+      return [];
+    }
+    async get() {
+      throw new Error('Mock de cartão não configurado.');
+    }
+    async create() {
+      throw new Error('Mock de criação não configurado.');
+    }
+    async edit() {
+      throw new Error('Mock de edição não configurado.');
+    }
+    async setArchived() {
+      throw new Error('Mock de arquivamento não configurado.');
+    }
+  },
+}));
 jest.mock('../../src/features/income/infrastructure/income-repository', () => ({
   IncomeRepository: class {
     async reconcileSalary() {
@@ -178,6 +200,8 @@ const routes = {
   configuracoes: SettingsRoute,
   categorias: CategoriesRoute,
   contas: AccountsRoute,
+  cartoes: CardsRoute,
+  'cartao-formulario': CardEditorRoute,
   entradas: IncomeRoute,
   'gasto-detalhes': ExpenseDetailsRoute,
   'gasto-formulario': ExpenseEditorRoute,
@@ -673,8 +697,7 @@ describe('Edição, exclusão e filtros de gastos', () => {
 
 const quickModel: ExpenseTemplate = {
   id: 'template-1',
-  title: 'Almoço',
-  name: { mode: 'fixed', value: 'Almoço' },
+  name: 'Almoço',
   amount: { mode: 'fixed', value: 2000 },
   category: { mode: 'fixed', value: expenseCategory.id },
   payment: { mode: 'fixed', value: 'cash' },
@@ -766,12 +789,12 @@ describe('Gastos rápidos', () => {
     await renderRouter(routes, { initialUrl: '/gastos' });
     await fireEvent.press(await screen.findByRole('button', { name: 'Detalhes de Mercado' }));
     await fireEvent.press(await screen.findByRole('button', { name: 'Criar modelo' }));
-    expect(await screen.findByLabelText('Nome do modelo')).toBeOnTheScreen();
-    expect(screen.getAllByDisplayValue('Mercado').length).toBe(2);
+    expect(await screen.findByLabelText('Nome do gasto')).toBeOnTheScreen();
+    expect(screen.getAllByDisplayValue('Mercado').length).toBe(1);
     await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() =>
       expect(create).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Mercado', amount: { mode: 'fixed', value: 1250 } }),
+        expect.objectContaining({ name: 'Mercado', amount: { mode: 'fixed', value: 1250 } }),
       ),
     );
     await waitFor(() => expect(screen).toHavePathname('/gasto-detalhes'));
@@ -795,5 +818,47 @@ describe('Gastos rápidos', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Voltar ao ciclo atual' }));
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(todayLocal()));
     expect(screen.queryByRole('button', { name: 'Voltar ao ciclo atual' })).toBeNull();
+  });
+});
+
+describe('Cartões de crédito', () => {
+  it('abre o cadastro a partir da aba Crédito e salva cartão com contas vinculadas', async () => {
+    const account = {
+      id: '00000000-0000-4000-8000-000000000001',
+      name: 'Banco Teste',
+      archived: false,
+    };
+    jest.spyOn(AccountRepository.prototype, 'list').mockResolvedValue([account]);
+    const create = jest
+      .spyOn(CreditCardRepository.prototype, 'create')
+      .mockImplementation(async (input) => ({
+        ...input,
+        id: 'card-1',
+        archived: false,
+        createdAt: '',
+        updatedAt: '',
+      }));
+    await renderRouter(routes, { initialUrl: '/credito' });
+    await fireEvent.press(await screen.findByRole('button', { name: '+ Novo cartão' }));
+    await fireEvent.changeText(await screen.findByLabelText('Nome do cartão'), 'Meu cartão');
+    await fireEvent.changeText(screen.getByLabelText('Limite total (R$)'), '1.250,00');
+    await fireEvent.press(screen.getByRole('button', { name: 'Conta vinculada' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Banco Teste' }));
+    await fireEvent.changeText(screen.getByLabelText('Fechamento'), '20');
+    await fireEvent.changeText(screen.getByLabelText('Vencimento'), '28');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Meu cartão',
+          limitCents: 125000,
+          accountId: account.id,
+          paymentAccountId: account.id,
+          closingDay: 20,
+          dueDay: 28,
+        }),
+      ),
+    );
+    await waitFor(() => expect(screen).toHavePathname('/credito'));
   });
 });

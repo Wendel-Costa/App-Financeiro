@@ -14,9 +14,7 @@ import {
 
 type Row = {
   id: string;
-  title: string;
-  name_mode: FieldMode;
-  name_value: string | null;
+  name: string;
   amount_mode: FieldMode;
   amount_cents: number | null;
   category_mode: FieldMode;
@@ -37,8 +35,7 @@ const SELECT = 'SELECT * FROM expense_templates';
 function convert(row: Row): ExpenseTemplate {
   return {
     id: row.id,
-    title: row.title,
-    name: { mode: row.name_mode, value: row.name_value },
+    name: row.name,
     amount: { mode: row.amount_mode, value: row.amount_cents },
     category: { mode: row.category_mode, value: row.category_id },
     payment: { mode: row.payment_mode, value: row.payment_method },
@@ -74,9 +71,7 @@ async function validateReferences(db: DatabaseReader, value: TemplateInput): Pro
 }
 function params(value: TemplateInput) {
   return [
-    value.title,
-    value.name.mode,
-    value.name.value,
+    value.name,
     value.amount.mode,
     value.amount.value,
     value.category.mode,
@@ -100,7 +95,7 @@ async function insert(db: TransactionConnection, input: TemplateInput): Promise<
   if (!generated) throw new Error('Identificador indisponível.');
   const now = new Date().toISOString();
   await db.runAsync(
-    'INSERT INTO expense_templates (id,title,name_mode,name_value,amount_mode,amount_cents,category_mode,category_id,payment_mode,payment_method,account_mode,account_id,description_mode,description,date_mode,favorite,position,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    'INSERT INTO expense_templates (id,name,amount_mode,amount_cents,category_mode,category_id,payment_mode,payment_method,account_mode,account_id,description_mode,description,date_mode,favorite,position,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     generated.id,
     ...params(value),
     generated.position,
@@ -128,7 +123,7 @@ export class ExpenseTemplateRepository {
       await readTemplate(db, id);
       await validateReferences(db, value);
       await db.runAsync(
-        'UPDATE expense_templates SET title=?,name_mode=?,name_value=?,amount_mode=?,amount_cents=?,category_mode=?,category_id=?,payment_mode=?,payment_method=?,account_mode=?,account_id=?,description_mode=?,description=?,date_mode=?,favorite=?,updated_at=? WHERE id=?',
+        'UPDATE expense_templates SET name=?,amount_mode=?,amount_cents=?,category_mode=?,category_id=?,payment_mode=?,payment_method=?,account_mode=?,account_id=?,description_mode=?,description=?,date_mode=?,favorite=?,updated_at=? WHERE id=?',
         ...params(value),
         new Date().toISOString(),
         id,
@@ -144,7 +139,7 @@ export class ExpenseTemplateRepository {
   duplicate(id: string): Promise<ExpenseTemplate> {
     return this.session.transaction(async (db) => {
       const old = await readTemplate(db, id);
-      return insert(db, { ...old, title: `${[...old.title].slice(0, 72).join('')} (cópia)` });
+      return insert(db, old);
     });
   }
   setFavorite(id: string, favorite: boolean): Promise<void> {

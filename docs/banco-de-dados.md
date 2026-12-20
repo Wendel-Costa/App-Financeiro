@@ -98,3 +98,7 @@ favoritos e posições de ordenação. Categoria e conta usam chaves estrangeira
 A migração não cria lançamentos nem altera os gastos existentes. Os registros
 originados de modelos usam a mesma tabela `expenses`, com origem `template`.
 Excluir um modelo não remove os gastos gerados. Consulte [gastos rápidos](gastos-rapidos.md).
+
+## C17 — nomes fixos e cartões
+
+A migração 9 reconstrói a tabela de modelos de gastos rápidos, preservando identificadores, campos, favoritos e ordem, e substitui o nome duplo pelo nome fixo do gasto. A migração 10 cria a tabela `credit_cards`, com referências às contas, limite em centavos, dias de fechamento e vencimento, preferências de fechamento e pagamento automático, cor opcional e arquivamento lógico. Nenhuma fatura ou compra é criada nesta etapa. Veja [cartões](cartoes.md).

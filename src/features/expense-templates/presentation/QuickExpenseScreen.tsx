@@ -117,7 +117,7 @@ export default function QuickExpenseScreen() {
       {!loading && data ? (
         <AppCard>
           <View style={styles.form}>
-            <AppText variant="heading">{data.template.title}</AppText>
+            <AppText variant="heading">{data.template.name}</AppText>
             <QuickFields
               template={data.template}
               draft={data.draft}

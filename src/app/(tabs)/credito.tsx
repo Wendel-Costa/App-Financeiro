@@ -1,11 +1,4 @@
-import { FeaturePlaceholder } from '../../shared/components';
-
+import CardsScreen from '../../features/credit-cards/presentation/CardsScreen';
 export default function CreditRoute() {
-  return (
-    <FeaturePlaceholder
-      title="Crédito"
-      description="Acompanhe seus cartões, limites e faturas."
-      icon="card-outline"
-    />
-  );
+  return <CardsScreen inTab />;
 }

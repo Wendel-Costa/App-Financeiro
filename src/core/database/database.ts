@@ -180,6 +180,64 @@ export const MIGRATIONS: readonly Migration[] = [
       `CREATE INDEX expense_templates_order ON expense_templates(position,id)`,
     ],
   },
+  {
+    version: 9,
+    name: 'fixed_template_names',
+    statements: [
+      `CREATE TABLE expense_templates_v2 (
+        id TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 36),
+        name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 160),
+        amount_mode TEXT NOT NULL CHECK (amount_mode IN ('fixed','variable','suggested')),
+        amount_cents INTEGER CHECK (amount_cents IS NULL OR (typeof(amount_cents) = 'integer' AND amount_cents BETWEEN 1 AND 9007199254740991)),
+        category_mode TEXT NOT NULL CHECK (category_mode IN ('fixed','variable','suggested')),
+        category_id TEXT REFERENCES categories(id),
+        payment_mode TEXT NOT NULL CHECK (payment_mode IN ('fixed','variable','suggested')),
+        payment_method TEXT CHECK (payment_method IS NULL OR payment_method IN ('debit','pix','cash','boleto')),
+        account_mode TEXT NOT NULL CHECK (account_mode IN ('fixed','variable','suggested')),
+        account_id TEXT REFERENCES accounts(id),
+        description_mode TEXT NOT NULL CHECK (description_mode IN ('fixed','variable','suggested')),
+        description TEXT CHECK (description IS NULL OR length(description) <= 500),
+        date_mode TEXT NOT NULL CHECK (date_mode IN ('today','manual')),
+        favorite INTEGER NOT NULL CHECK (favorite IN (0,1)),
+        position INTEGER NOT NULL CHECK (typeof(position) = 'integer' AND position >= 0),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK ((amount_mode = 'variable') = (amount_cents IS NULL)),
+        CHECK ((category_mode = 'variable') = (category_id IS NULL)),
+        CHECK ((payment_mode = 'variable') = (payment_method IS NULL)),
+        CHECK ((description_mode = 'variable') = (description IS NULL)),
+        CHECK (account_mode <> 'variable' OR account_id IS NULL),
+        CHECK (account_mode <> 'fixed' OR account_id IS NOT NULL OR (payment_mode = 'fixed' AND payment_method = 'cash'))
+      )`,
+      `INSERT INTO expense_templates_v2 (id,name,amount_mode,amount_cents,category_mode,category_id,payment_mode,payment_method,account_mode,account_id,description_mode,description,date_mode,favorite,position,created_at,updated_at)
+        SELECT id,COALESCE(name_value,title),amount_mode,amount_cents,category_mode,category_id,payment_mode,payment_method,account_mode,account_id,description_mode,description,date_mode,favorite,position,created_at,updated_at FROM expense_templates`,
+      `DROP TABLE expense_templates`,
+      `ALTER TABLE expense_templates_v2 RENAME TO expense_templates`,
+      `CREATE INDEX expense_templates_order ON expense_templates(position,id)`,
+    ],
+  },
+  {
+    version: 10,
+    name: 'credit_cards',
+    statements: [
+      `CREATE TABLE credit_cards (
+        id TEXT PRIMARY KEY NOT NULL CHECK (length(id)=36),
+        name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+        name_key TEXT NOT NULL UNIQUE,
+        account_id TEXT NOT NULL REFERENCES accounts(id),
+        payment_account_id TEXT NOT NULL REFERENCES accounts(id),
+        limit_cents INTEGER NOT NULL CHECK (typeof(limit_cents)='integer' AND limit_cents BETWEEN 0 AND 9007199254740991),
+        closing_day INTEGER NOT NULL CHECK (typeof(closing_day)='integer' AND closing_day BETWEEN 1 AND 31),
+        due_day INTEGER NOT NULL CHECK (typeof(due_day)='integer' AND due_day BETWEEN 1 AND 31),
+        closing_inclusive INTEGER NOT NULL CHECK (closing_inclusive IN (0,1)),
+        auto_pay INTEGER NOT NULL CHECK (auto_pay IN (0,1)),
+        color TEXT CHECK (color IS NULL OR (length(color)=7 AND substr(color,1,1)='#' AND substr(color,2) NOT GLOB '*[^0-9A-Fa-f]*')),
+        archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

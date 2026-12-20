@@ -13,8 +13,7 @@ export type FieldMode = (typeof FIELD_MODES)[number];
 export type Field<T> = { mode: FieldMode; value: T | null };
 export type DateMode = 'today' | 'manual';
 export type TemplateInput = {
-  title: string;
-  name: Field<string>;
+  name: string;
   amount: Field<number>;
   category: Field<string>;
   payment: Field<PaymentMethod>;
@@ -53,8 +52,7 @@ function reference(value: string | null, label: string, optional: boolean): stri
   return value;
 }
 export function validateTemplate(input: TemplateInput): TemplateInput {
-  const title = text(input.title, 'Nome do modelo', 80, true);
-  const name = field(input.name, (value) => text(value, 'Nome do gasto', 160, true));
+  const name = text(input.name, 'Nome do gasto', 160, true);
   const amount = field(input.amount, (value) => requirePositiveCents(value));
   const category = field(input.category, (value) => reference(value, 'uma categoria', false));
   const payment = field(input.payment, (value) => {
@@ -75,7 +73,6 @@ export function validateTemplate(input: TemplateInput): TemplateInput {
     throw new Error('Selecione uma conta fixa ou deixe a conta variável/sugerida.');
   }
   return {
-    title,
     name,
     amount,
     category,
@@ -90,7 +87,6 @@ export function needsQuickForm(template: TemplateInput): boolean {
   return (
     template.dateMode === 'manual' ||
     [
-      template.name,
       template.amount,
       template.category,
       template.payment,
@@ -106,7 +102,7 @@ export function initialQuickDraft(template: TemplateInput, today: string): Quick
   const amount = given(template.amount);
   return {
     date: template.dateMode === 'today' ? formatDateBR(today) : '',
-    name: given(template.name) ?? '',
+    name: template.name,
     amount: amount === null ? '' : formatBRL(amount).replace('R$ ', ''),
     categoryId: given(template.category),
     paymentMethod: given(template.payment),
@@ -127,7 +123,7 @@ export function expenseFromTemplate(
   return expenseFromDraft(
     {
       date: template.dateMode === 'today' ? fixed.date : overrides.date,
-      name: template.name.mode === 'fixed' ? fixed.name : overrides.name,
+      name: template.name,
       amount: template.amount.mode === 'fixed' ? fixed.amount : overrides.amount,
       categoryId: template.category.mode === 'fixed' ? fixed.categoryId : overrides.categoryId,
       paymentMethod,
@@ -140,8 +136,7 @@ export function expenseFromTemplate(
 }
 export function newTemplateDraft(): TemplateDraft {
   return {
-    title: '',
-    name: { mode: 'fixed', value: '' },
+    name: '',
     amount: { mode: 'fixed', value: '' },
     category: { mode: 'fixed', value: null },
     payment: { mode: 'fixed', value: 'pix' },
@@ -154,8 +149,7 @@ export function newTemplateDraft(): TemplateDraft {
 export function templateDraftFromModel(model: TemplateInput): TemplateDraft {
   // Explicit fields keep database metadata out of the editor.
   return {
-    title: model.title,
-    name: { ...model.name },
+    name: model.name,
     amount: {
       mode: model.amount.mode,
       value: model.amount.value === null ? null : formatBRL(model.amount.value).replace('R$ ', ''),
@@ -172,8 +166,7 @@ export function templateDraftFromExpense(expense: Expense): TemplateDraft {
   if (expense.cancelled || expense.kind !== 'expense' || expense.paymentMethod === 'credit')
     throw new Error('Este gasto não pode virar um modelo nesta etapa.');
   return {
-    title: [...expense.name].slice(0, 80).join(''),
-    name: { mode: 'fixed', value: expense.name },
+    name: expense.name,
     amount: { mode: 'fixed', value: formatBRL(expense.amountCents).replace('R$ ', '') },
     category: { mode: 'fixed', value: expense.categoryId },
     payment: { mode: 'fixed', value: expense.paymentMethod },

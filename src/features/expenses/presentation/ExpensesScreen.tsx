@@ -223,8 +223,8 @@ export default function ExpensesScreen() {
                   }}
                   style={({ pressed }) => [styles.current, pressed && styles.pressed]}
                 >
-                  <Ionicons name="arrow-undo-outline" color={colors.accent} size={16} />
-                  <AppText variant="caption" tone="accent" style={styles.currentText}>
+                  <Ionicons name="arrow-undo-outline" color={colors.textSecondary} size={16} />
+                  <AppText variant="caption" tone="secondary" style={styles.currentText}>
                     Voltar ao ciclo atual
                   </AppText>
                 </Pressable>
@@ -322,9 +322,6 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     justifyContent: 'center',
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.accent,
-    backgroundColor: colors.surface,
   },
   currentText: { flexShrink: 1 },
   item: {

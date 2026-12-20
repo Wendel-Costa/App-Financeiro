@@ -438,6 +438,15 @@ export default function SettingsScreen() {
         </Pressable>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="Cartões de crédito"
+          onPress={() => router.push('/cartoes')}
+          style={styles.link}
+        >
+          <AppText style={styles.toggleLabel}>Cartões de crédito</AppText>
+          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel="Modelos de gastos rápidos"
           onPress={() => router.push('/gastos-rapidos')}
           style={styles.link}

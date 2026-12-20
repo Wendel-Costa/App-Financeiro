@@ -1,6 +1,6 @@
 # Gastos rápidos — C16
 
-Os modelos são atalhos de lançamento, não recorrências automáticas. Um modelo tem nome próprio, favorito e posição. Nome do gasto, valor, categoria, pagamento, conta e descrição podem ser fixos, variáveis ou sugeridos. A data é sempre calculada no momento do uso, ou informada manualmente.
+Os modelos são atalhos de lançamento, não recorrências automáticas. Um modelo tem o próprio nome do gasto, sempre fixo, favorito e posição. Valor, categoria, pagamento, conta e descrição podem ser fixos, variáveis ou sugeridos. A data é sempre calculada no momento do uso, ou informada manualmente.
 
 - Fixo: usa o valor persistido; não solicita o campo.
 - Variável: solicita o campo sem sugestão.
@@ -12,7 +12,7 @@ Os modelos são atalhos de lançamento, não recorrências automáticas. Um mode
 
 A gestão está disponível em Gastos e Configurações: novo, editar, duplicar, excluir, favoritar, subir/descer. Também é possível criar um modelo a partir dos detalhes de um gasto. Favoritos aparecem como atalhos compactos em Gastos.
 
-A migração 8 cria `expense_templates` com chaves estrangeiras para categorias e contas. Não altera/destrói registros de gastos existentes. Excluir um modelo não exclui gastos históricos. O lançamento resolve o modelo salvo dentro da mesma transação SQLite e reaproveita os validadores e a inserção do repositório comum de gastos; campos fixos do modelo prevalecem sobre os dados enviados pela interface. Referências arquivadas são bloqueadas na criação/edição do modelo e na gravação do gasto.
+A migração 9 unifica o nome (usa o nome do gasto antigo quando preenchido, ou o nome do modelo antigo quando variável). Duplicar preserva o nome do gasto. A migração 8 cria `expense_templates` com chaves estrangeiras para categorias e contas. Não altera/destrói registros de gastos existentes. Excluir um modelo não exclui gastos históricos. O lançamento resolve o modelo salvo dentro da mesma transação SQLite e reaproveita os validadores e a inserção do repositório comum de gastos; campos fixos do modelo prevalecem sobre os dados enviados pela interface. Referências arquivadas são bloqueadas na criação/edição do modelo e na gravação do gasto.
 
 Neste commit, modelos são de gastos comuns em Pix, débito, dinheiro ou boleto. Crédito/cartão, limite e tipo investimento continuarão nas etapas previstas, quando estiverem disponíveis seus respectivos fluxos de persistência.
 

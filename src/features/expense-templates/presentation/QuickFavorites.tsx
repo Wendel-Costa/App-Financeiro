@@ -24,7 +24,7 @@ export function QuickFavorites({
           <Pressable
             key={model.id}
             accessibilityRole="button"
-            accessibilityLabel={`Registrar ${model.title}`}
+            accessibilityLabel={`Registrar ${model.name}`}
             accessibilityState={{ disabled: busy }}
             disabled={busy}
             onPress={() => onActivate(model)}
@@ -37,10 +37,10 @@ export function QuickFavorites({
             <Ionicons
               name={needsQuickForm(model) ? 'add-circle-outline' : 'flash-outline'}
               size={17}
-              color={colors.accent}
+              color={colors.textSecondary}
             />
             <View style={styles.grow}>
-              <AppText variant="label">{model.title}</AppText>
+              <AppText variant="label">{model.name}</AppText>
               {model.amount.mode === 'fixed' && model.amount.value !== null ? (
                 <AppText variant="caption" tone="secondary">
                   {formatBRL(model.amount.value)}

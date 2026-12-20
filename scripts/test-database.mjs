@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
+import { CreditCardRepository } from '../build/database-tests/features/credit-cards/infrastructure/credit-card-repository.js';
 import { ExpenseTemplateRepository } from '../build/database-tests/features/expense-templates/infrastructure/expense-template-repository.js';
 import { initialQuickDraft } from '../build/database-tests/features/expense-templates/domain/expense-template.js';
 import { ExpenseRepository } from '../build/database-tests/features/expenses/infrastructure/expense-repository.js';
@@ -870,8 +871,7 @@ test('reabertura preserva gasto e consulta com mudança de ciclo ainda pendente'
 });
 
 const fixedTemplate = {
-  title: 'Almoço',
-  name: { mode: 'fixed', value: 'Almoço' },
+  name: 'Almoço',
   amount: { mode: 'fixed', value: 2000 },
   category: { mode: 'fixed', value: sampleExpense.categoryId },
   payment: { mode: 'fixed', value: 'cash' },
@@ -903,10 +903,10 @@ test('modelos criam, editam, duplicam, favoritam, reordenam e persistem após re
   const first = await models.create(fixedTemplate);
   const second = await models.duplicate(first.id);
   assert.notEqual(second.id, first.id);
-  assert.equal(second.title, 'Almoço (cópia)');
+  assert.equal(second.name, 'Almoço');
   await models.edit(second.id, {
     ...second,
-    title: 'Jantar',
+    name: 'Jantar',
     amount: { mode: 'suggested', value: 3000 },
   });
   await models.setFavorite(first.id, false);
@@ -920,7 +920,7 @@ test('modelos criam, editam, duplicam, favoritam, reordenam e persistem após re
   await initializeDatabase(reopened);
   const persisted = await new ExpenseTemplateRepository(new DatabaseSession(reopened)).list();
   assert.deepEqual(
-    persisted.map((x) => [x.title, x.favorite, x.amount.value]),
+    persisted.map((x) => [x.name, x.favorite, x.amount.value]),
     [
       ['Jantar', true, 3000],
       ['Almoço', false, 2000],
@@ -1017,4 +1017,105 @@ test('arquivamento de categoria ou conta bloqueia modelo e lançamento; excluir 
   assert.equal(await count(db, 'expense_templates'), 0);
   assert.deepEqual(await repo.get(expense.id), expense);
   await assert.rejects(repo.createFromTemplate(model.id, draft, '2027-02-20'), /não encontrado/);
+});
+
+test('migração 9 unifica nomes preservando valores antigos, favoritos, ordem e referências', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db, MIGRATIONS.slice(0, 8));
+  const categoryId = sampleExpense.categoryId;
+  const first = '00000000-0000-4000-8000-000000000111';
+  const second = '00000000-0000-4000-8000-000000000112';
+  await db.runAsync(
+    `INSERT INTO expense_templates
+    (id,title,name_mode,name_value,amount_mode,amount_cents,category_mode,category_id,payment_mode,payment_method,account_mode,account_id,description_mode,description,date_mode,favorite,position,created_at,updated_at)
+    VALUES (?,?,'suggested',?,'fixed',2000,'fixed',?,'fixed','cash','fixed',NULL,'fixed','','today',1,4,'a','b')`,
+    first,
+    'Atalho antigo',
+    'Nome real',
+    categoryId,
+  );
+  await db.runAsync(
+    `INSERT INTO expense_templates
+    (id,title,name_mode,name_value,amount_mode,amount_cents,category_mode,category_id,payment_mode,payment_method,account_mode,account_id,description_mode,description,date_mode,favorite,position,created_at,updated_at)
+    VALUES (?,?,'variable',NULL,'fixed',3000,'fixed',?,'fixed','cash','fixed',NULL,'fixed','','today',0,5,'c','d')`,
+    second,
+    'Nome alternativo',
+    categoryId,
+  );
+  await initializeDatabase(db);
+  const rows = await new ExpenseTemplateRepository(new DatabaseSession(db)).list();
+  assert.deepEqual(
+    rows.map((x) => [
+      x.id,
+      x.name,
+      x.favorite,
+      x.position,
+      x.category.value,
+      x.createdAt,
+      x.updatedAt,
+    ]),
+    [
+      [first, 'Nome real', true, 4, categoryId, 'a', 'b'],
+      [second, 'Nome alternativo', false, 5, categoryId, 'c', 'd'],
+    ],
+  );
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+});
+
+test('cartões: cria, edita, arquiva, reativa e reabre sem perder dados', async (t) => {
+  const connect = fixture(t);
+  const db = connect();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const accounts = new AccountRepository(session);
+  const linked = await accounts.create('Banco');
+  const payment = await accounts.create('Pagamento');
+  const cards = new CreditCardRepository(session);
+  const input = {
+    name: 'Cartão',
+    accountId: linked.id,
+    paymentAccountId: payment.id,
+    limitCents: 123456,
+    closingDay: 31,
+    dueDay: 10,
+    closingInclusive: true,
+    autoPay: false,
+    color: null,
+  };
+  const card = await cards.create(input);
+  await assert.rejects(cards.create({ ...input, name: ' cartão ' }), /Já existe/);
+  await assert.rejects(
+    cards.create({
+      ...input,
+      name: 'Outro',
+      paymentAccountId: '00000000-0000-4000-8000-000000000123',
+    }),
+    /ativas/,
+  );
+  const edited = await cards.edit(card.id, {
+    ...input,
+    limitCents: 987654,
+    autoPay: true,
+    closingInclusive: false,
+    color: '#42668A',
+  });
+  assert.equal(edited.id, card.id);
+  assert.equal(edited.limitCents, 987654);
+  assert.equal(edited.autoPay, true);
+  assert.equal(edited.closingInclusive, false);
+  await cards.setArchived(card.id, true);
+  assert.equal((await cards.list()).length, 0);
+  assert.equal((await cards.list(true))[0].archived, true);
+  await accounts.setArchived(payment.id, true);
+  await assert.rejects(cards.setArchived(card.id, false), /ativas/);
+  await accounts.setArchived(payment.id, false);
+  const reactivated = await cards.setArchived(card.id, false);
+  await session.close();
+  const reopened = connect();
+  await initializeDatabase(reopened);
+  assert.deepEqual(
+    await new CreditCardRepository(new DatabaseSession(reopened)).get(card.id),
+    reactivated,
+  );
+  assert.deepEqual(await reopened.getAllAsync('PRAGMA foreign_key_check'), []);
 });

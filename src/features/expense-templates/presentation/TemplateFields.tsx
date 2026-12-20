@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { AppText } from '../../../shared/components';
@@ -206,25 +207,11 @@ export function TemplateEditorFields({
   return (
     <View style={styles.form}>
       <TextField
-        label="Nome do modelo"
-        value={draft.title}
-        onChange={(title) => onChange({ title })}
-        busy={busy}
-        maxLength={80}
-      />
-      <ModeField
         label="Nome do gasto"
-        field={draft.name}
+        value={draft.name}
         onChange={(name) => onChange({ name })}
         busy={busy}
-      >
-        <TextField
-          label="Nome"
-          value={draft.name.value ?? ''}
-          onChange={(value) => onChange({ name: { ...draft.name, value } })}
-          busy={busy}
-        />
-      </ModeField>
+      />
       <ModeField
         label="Valor"
         field={draft.amount}
@@ -321,9 +308,16 @@ export function TemplateEditorFields({
         accessibilityState={{ checked: draft.favorite, disabled: busy }}
         disabled={busy}
         onPress={() => onChange({ favorite: !draft.favorite })}
-        style={[styles.chip, draft.favorite && styles.selected]}
+        style={({ pressed }) => [styles.favorite, pressed && styles.pressed]}
       >
-        <AppText variant="label">{draft.favorite ? '★ Favorito' : '☆ Favorito'}</AppText>
+        <Ionicons
+          name={draft.favorite ? 'star' : 'star-outline'}
+          size={18}
+          color={colors.textSecondary}
+        />
+        <AppText variant="caption" tone="secondary">
+          Favorito
+        </AppText>
       </Pressable>
     </View>
   );
@@ -344,14 +338,6 @@ export function QuickFields({
   const payment = template.payment.mode === 'fixed' ? template.payment.value : draft.paymentMethod;
   return (
     <View style={styles.form}>
-      {visible(template.name) ? (
-        <TextField
-          label="Nome do gasto"
-          value={draft.name}
-          onChange={(name) => onChange({ name })}
-          busy={busy}
-        />
-      ) : null}
       {visible(template.amount) ? (
         <TextField
           label="Valor (R$)"
@@ -431,5 +417,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  favorite: {
+    alignSelf: 'flex-start',
+    minHeight: dimensions.minimumTouchTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.xs,
+    borderRadius: radius.md,
+  },
+  pressed: { backgroundColor: colors.secondary },
   selected: { backgroundColor: colors.secondary, borderColor: colors.accent },
 });

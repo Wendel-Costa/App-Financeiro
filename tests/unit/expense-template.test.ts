@@ -15,8 +15,7 @@ const today = '2026-12-19';
 const categoryId = '00000000-0000-4000-8000-000000000001';
 const accountId = '00000000-0000-4000-8000-000000000002';
 const fixed: TemplateInput = {
-  title: 'Almoço',
-  name: { mode: 'fixed', value: 'Almoço' },
+  name: 'Almoço',
   amount: { mode: 'fixed', value: 2000 },
   category: { mode: 'fixed', value: categoryId },
   payment: { mode: 'fixed', value: 'pix' },
@@ -107,7 +106,7 @@ describe('Modelos de gastos rápidos', () => {
     const draft = templateDraftFromModel(fixed);
     expect(templateFromDraft(draft)).toEqual(fixed);
     expect(hasTemplateChanges(draft, { ...draft })).toBe(false);
-    expect(hasTemplateChanges(draft, { ...draft, title: 'Outro' })).toBe(true);
+    expect(hasTemplateChanges(draft, { ...draft, name: 'Outro' })).toBe(true);
     const expense: Expense = {
       ...expenseFromTemplate(fixed, initialQuickDraft(fixed, today), today),
       id: 'expense',

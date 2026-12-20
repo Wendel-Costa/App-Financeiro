@@ -19,24 +19,24 @@ function IconAction({
   label,
   disabled,
   onPress,
-  active = false,
+  favorite,
 }: {
   name: IconName;
   label: string;
   disabled: boolean;
   onPress: () => void;
-  active?: boolean;
+  favorite?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, ...(favorite === undefined ? {} : { selected: favorite }) }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [styles.icon, pressed && styles.pressed, disabled && styles.disabled]}
     >
-      <Ionicons name={name} size={20} color={active ? colors.accent : colors.textSecondary} />
+      <Ionicons name={name} size={favorite === undefined ? 20 : 18} color={colors.textSecondary} />
     </Pressable>
   );
 }
@@ -163,7 +163,7 @@ export default function TemplatesScreen() {
             <AppCard key={model.id} style={styles.card}>
               <View style={styles.row}>
                 <View style={styles.grow}>
-                  <AppText variant="label">{model.title}</AppText>
+                  <AppText variant="label">{model.name}</AppText>
                   <AppText variant="caption" tone="secondary">
                     {model.amount.mode === 'fixed' && model.amount.value !== null
                       ? formatBRL(model.amount.value)
@@ -173,8 +173,8 @@ export default function TemplatesScreen() {
                 </View>
                 <IconAction
                   name={model.favorite ? 'star' : 'star-outline'}
-                  label={(model.favorite ? 'Desfavoritar ' : 'Favoritar ') + model.title}
-                  active={model.favorite}
+                  label={(model.favorite ? 'Desfavoritar ' : 'Favoritar ') + model.name}
+                  favorite={model.favorite}
                   disabled={blocked}
                   onPress={() => {
                     void mutate(() => repo.setFavorite(model.id, !model.favorite));
@@ -184,8 +184,7 @@ export default function TemplatesScreen() {
               <View style={styles.row}>
                 <CompactAction
                   title="Registrar"
-                  accessibilityLabel={`Registrar ${model.title}`}
-                  filled
+                  accessibilityLabel={`Registrar ${model.name}`}
                   accent
                   disabled={blocked}
                   onPress={() => {
@@ -194,7 +193,7 @@ export default function TemplatesScreen() {
                 />
                 <IconAction
                   name="create-outline"
-                  label={`Editar ${model.title}`}
+                  label={`Editar ${model.name}`}
                   disabled={blocked}
                   onPress={() =>
                     router.push({ pathname: '/gasto-modelo-formulario', params: { id: model.id } })
@@ -202,7 +201,7 @@ export default function TemplatesScreen() {
                 />
                 <IconAction
                   name="copy-outline"
-                  label={`Duplicar ${model.title}`}
+                  label={`Duplicar ${model.name}`}
                   disabled={blocked}
                   onPress={() => {
                     void mutate(() => repo.duplicate(model.id));
@@ -210,13 +209,13 @@ export default function TemplatesScreen() {
                 />
                 <IconAction
                   name="trash-outline"
-                  label={`Excluir ${model.title}`}
+                  label={`Excluir ${model.name}`}
                   disabled={blocked}
                   onPress={() => confirmRemove(model)}
                 />
                 <IconAction
                   name="chevron-up"
-                  label={`Subir ${model.title}`}
+                  label={`Subir ${model.name}`}
                   disabled={blocked || index === 0}
                   onPress={() => {
                     void mutate(() => repo.move(model.id, -1));
@@ -224,7 +223,7 @@ export default function TemplatesScreen() {
                 />
                 <IconAction
                   name="chevron-down"
-                  label={`Descer ${model.title}`}
+                  label={`Descer ${model.name}`}
                   disabled={blocked || index === models.length - 1}
                   onPress={() => {
                     void mutate(() => repo.move(model.id, 1));
