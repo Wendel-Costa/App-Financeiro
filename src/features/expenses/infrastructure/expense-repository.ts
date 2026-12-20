@@ -1,3 +1,10 @@
+import { readCard } from '../../credit-cards/infrastructure/credit-card-repository';
+import { assertAvailableCredit } from '../../credit-invoices/domain/credit-cycle';
+import {
+  assignInvoice,
+  assertInvoiceUnpaid,
+  usedCredit,
+} from '../../credit-invoices/infrastructure/credit-invoice-repository';
 import {
   expenseFromTemplate,
   type QuickDraft,
@@ -31,6 +38,8 @@ type Row = {
   payment_method: Expense['paymentMethod'];
   amount_cents: number;
   account_id: string | null;
+  invoice_id: string | null;
+  card_id: string | null;
   description: string;
   kind: Expense['kind'];
   origin: Expense['origin'];
@@ -39,7 +48,7 @@ type Row = {
   updated_at: string;
 };
 const SELECT =
-  'SELECT id,date,name,category_id,payment_method,amount_cents,account_id,description,kind,origin,cancelled,created_at,updated_at FROM expenses';
+  'SELECT e.*,i.card_id FROM expenses e LEFT JOIN credit_invoices i ON i.id=e.invoice_id';
 const convert = (row: Row): Expense => ({
   id: row.id,
   date: row.date,
@@ -48,6 +57,7 @@ const convert = (row: Row): Expense => ({
   paymentMethod: row.payment_method,
   amountCents: row.amount_cents,
   accountId: row.account_id,
+  ...(row.invoice_id && row.card_id ? { invoiceId: row.invoice_id, cardId: row.card_id } : {}),
   description: row.description,
   kind: row.kind,
   origin: row.origin,
@@ -56,7 +66,7 @@ const convert = (row: Row): Expense => ({
   updatedAt: row.updated_at,
 });
 async function get(db: DatabaseReader, id: string): Promise<Expense> {
-  const row = await db.getFirstAsync<Row>(`${SELECT} WHERE id = ?`, id);
+  const row = await db.getFirstAsync<Row>(`${SELECT} WHERE e.id = ?`, id);
   if (!row) throw new Error('Gasto não encontrado.');
   return convert(row);
 }
@@ -85,21 +95,53 @@ async function validateReferences(
 }
 function assertEditable(value: Expense): void {
   if (!canEditExpense(value)) throw new Error('Gasto indisponível para edição manual.');
-  assertManualExpense(value);
+  if (value.kind !== 'expense') throw new Error('Investimentos exigem integração com aportes.');
+}
+async function prepareExpense(
+  db: TransactionConnection,
+  input: ExpenseInput,
+  old?: Expense,
+): Promise<{ value: ExpenseInput; invoiceId: string | null }> {
+  if (old?.invoiceId) await assertInvoiceUnpaid(db, old.invoiceId);
+  if (input.paymentMethod !== 'credit') {
+    assertManualExpense(input);
+    await validateReferences(db, input, old);
+    return { value: input, invoiceId: null };
+  }
+  if (input.kind !== 'expense' || !input.cardId) throw new Error('Compra no crédito inválida.');
+  const card = await readCard(db, input.cardId);
+  if (card.archived) throw new Error('Selecione um cartão ativo.');
+  for (const accountId of [card.accountId, card.paymentAccountId]) {
+    const account = await db.getFirstAsync<{ archived: number }>(
+      'SELECT archived FROM accounts WHERE id=?',
+      accountId,
+    );
+    if (!account || account.archived) throw new Error('As contas do cartão devem estar ativas.');
+  }
+  const value = { ...input, accountId: old?.cardId === card.id ? old.accountId : card.accountId };
+  await validateReferences(db, value, old);
+  assertAvailableCredit(
+    card.limitCents,
+    await usedCredit(db, card.id, old?.id ?? null),
+    value.amountCents,
+  );
+  const invoice = await assignInvoice(db, card, value.date);
+  return { value, invoiceId: invoice.id };
 }
 async function insertExpense(
   db: TransactionConnection,
-  value: ExpenseInput,
+  input: ExpenseInput,
   origin: 'manual' | 'template',
 ): Promise<Expense> {
-  await validateReferences(db, value);
+  if (origin === 'template') assertManualExpense(input);
+  const { value, invoiceId } = await prepareExpense(db, input);
   const generated = await db.getFirstAsync<{ id: string }>(
     `SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)),2) || '-' || substr('89ab',(random() & 3)+1,1) || substr(hex(randomblob(2)),2) || '-' || hex(randomblob(6))) AS id`,
   );
   if (!generated) throw new Error('Identificador indisponível.');
   const now = new Date().toISOString();
   await db.runAsync(
-    'INSERT INTO expenses (id,date,name,category_id,payment_method,amount_cents,account_id,description,kind,origin,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    'INSERT INTO expenses (id,date,name,category_id,payment_method,amount_cents,account_id,description,kind,origin,created_at,updated_at,invoice_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
     generated.id,
     value.date,
     value.name,
@@ -112,6 +154,7 @@ async function insertExpense(
     origin,
     now,
     now,
+    invoiceId,
   );
   return get(db, generated.id);
 }
@@ -124,7 +167,7 @@ export class ExpenseRepository {
     return this.session.read(async (db) =>
       (
         await db.getAllAsync<Row>(
-          `${SELECT} WHERE cancelled = 0 ORDER BY date DESC, created_at DESC, id`,
+          `${SELECT} WHERE cancelled = 0 ORDER BY e.date DESC, e.created_at DESC, e.id`,
         )
       ).map(convert),
     );
@@ -136,7 +179,7 @@ export class ExpenseRepository {
       const cycle = resolveFinancialCycle(date, await readRules(db));
       const expenses = (
         await db.getAllAsync<Row>(
-          `${SELECT} WHERE cancelled = 0 AND date >= ? AND date < ? ORDER BY date DESC, created_at DESC, id`,
+          `${SELECT} WHERE cancelled = 0 AND date >= ? AND date < ? ORDER BY e.date DESC, e.created_at DESC, e.id`,
           cycle.start,
           cycle.endExclusive,
         )
@@ -150,7 +193,6 @@ export class ExpenseRepository {
   }
   async create(input: ExpenseInput, today: string): Promise<Expense> {
     const value = validateExpense(input, today);
-    assertManualExpense(value);
     return this.session.transaction((db) => insertExpense(db, value, 'manual'));
   }
   createFromTemplate(templateId: string, draft: QuickDraft, today: string): Promise<Expense> {
@@ -161,14 +203,13 @@ export class ExpenseRepository {
     });
   }
   async edit(id: string, input: ExpenseInput, today: string): Promise<Expense> {
-    const value = validateExpense(input, today);
-    assertManualExpense(value);
+    const validated = validateExpense(input, today);
     return this.session.transaction(async (db) => {
       const old = await get(db, id);
       assertEditable(old);
-      await validateReferences(db, value, old);
+      const { value, invoiceId } = await prepareExpense(db, validated, old);
       await db.runAsync(
-        'UPDATE expenses SET date=?,name=?,category_id=?,payment_method=?,amount_cents=?,account_id=?,description=?,kind=?,updated_at=? WHERE id=?',
+        'UPDATE expenses SET date=?,name=?,category_id=?,payment_method=?,amount_cents=?,account_id=?,description=?,kind=?,updated_at=?,invoice_id=? WHERE id=?',
         value.date,
         value.name,
         value.categoryId,
@@ -178,6 +219,7 @@ export class ExpenseRepository {
         value.description,
         value.kind,
         new Date().toISOString(),
+        invoiceId,
         id,
       );
       return get(db, id);
@@ -188,6 +230,7 @@ export class ExpenseRepository {
       const old = await get(db, id);
       if (old.cancelled) return;
       assertEditable(old);
+      if (old.invoiceId) await assertInvoiceUnpaid(db, old.invoiceId);
       await db.runAsync(
         'UPDATE expenses SET cancelled=1,updated_at=? WHERE id=?',
         new Date().toISOString(),

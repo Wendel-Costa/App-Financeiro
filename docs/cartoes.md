@@ -1,4 +1,4 @@
-# Cartões de crédito — C17
+# Cartões de crédito — C17 e C18
 
 Na aba Crédito ou em Configurações > Cartões de crédito é possível cadastrar, editar, arquivar e reativar cartões. Os registros são locais, sem dados de exemplo e sem número de cartão ou código de segurança.
 
@@ -7,7 +7,7 @@ Na aba Crédito ou em Configurações > Cartões de crédito é possível cadast
 - Dias do fechamento e vencimento de 1 a 31. A convenção de incluir compras no dia do fechamento é configurável e começa ligada.
 - Pagamento automático por cartão é uma preferência armazenada; a execução dependerá do fluxo de faturas e da configuração global, que serão integrados posteriormente.
 - Cor opcional e arquivamento lógico. Contas novas/alteradas devem estar ativas; uma referência existente arquivada é exibida como tal. Para reativar um cartão ambas as contas precisam estar ativas.
-- O limite disponível, faturas, compras em crédito e pagamentos não são calculados nesta etapa. Não há movimentação de saldo ao cadastrar cartões.
+- A partir do C18, compras manuais no crédito são vinculadas à fatura. O calendário não pode mudar enquanto houver compras pendentes, para preservar as associações; outros dados podem ser editados, respeitando o limite comprometido. A visualização completa de indicadores e o pagamento serão concluídos nos próximos commits. Não há movimentação de saldo ao cadastrar cartões. Consulte [ciclos de crédito e faturas](faturas.md).
 
 ## Conferência manual
 

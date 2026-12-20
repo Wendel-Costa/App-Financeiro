@@ -238,6 +238,30 @@ export const MIGRATIONS: readonly Migration[] = [
       )`,
     ],
   },
+  {
+    version: 11,
+    name: 'credit_invoices',
+    statements: [
+      `CREATE TABLE credit_invoices (
+        id TEXT PRIMARY KEY NOT NULL CHECK (length(id)=36),
+        card_id TEXT NOT NULL REFERENCES credit_cards(id),
+        start_date TEXT NOT NULL CHECK (length(start_date)=10),
+        end_exclusive TEXT NOT NULL CHECK (length(end_exclusive)=10),
+        closing_date TEXT NOT NULL CHECK (length(closing_date)=10),
+        due_date TEXT NOT NULL CHECK (length(due_date)=10),
+        paid_on TEXT CHECK (paid_on IS NULL OR length(paid_on)=10),
+        created_at TEXT NOT NULL,
+        CHECK (start_date < end_exclusive),
+        CHECK (start_date <= closing_date AND closing_date <= end_exclusive),
+        CHECK (due_date >= closing_date),
+        UNIQUE(card_id,start_date,end_exclusive,closing_date,due_date)
+      )`,
+      `ALTER TABLE expenses ADD COLUMN invoice_id TEXT REFERENCES credit_invoices(id)
+        CHECK ((payment_method='credit') = (invoice_id IS NOT NULL))`,
+      `CREATE INDEX expenses_invoice ON expenses(invoice_id,cancelled)`,
+      `CREATE INDEX credit_invoices_card ON credit_invoices(card_id,closing_date,id)`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

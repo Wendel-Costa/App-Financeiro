@@ -1,3 +1,4 @@
+import { usedCredit } from '../../credit-invoices/infrastructure/credit-invoice-repository';
 import type { DatabaseReader, DatabaseSession } from '../../../core/database/database';
 import {
   cardNameKey,
@@ -38,7 +39,7 @@ function toCard(row: Row): CreditCard {
     updatedAt: row.updated_at,
   };
 }
-async function readCard(db: DatabaseReader, id: string): Promise<CreditCard> {
+export async function readCard(db: DatabaseReader, id: string): Promise<CreditCard> {
   const row = await db.getFirstAsync<Row>('SELECT * FROM credit_cards WHERE id=?', id);
   if (!row) throw new Error('Cartão não encontrado.');
   return toCard(row);
@@ -117,6 +118,18 @@ export class CreditCardRepository {
       const value = validateCreditCard(input);
       await checkName(db, value, id);
       await checkAccounts(db, value, previous);
+      const used = await usedCredit(db, id);
+      if (value.limitCents < used)
+        throw new Error('O limite total não pode ser menor que o valor comprometido.');
+      if (
+        used > 0 &&
+        (value.closingDay !== previous.closingDay ||
+          value.dueDay !== previous.dueDay ||
+          value.closingInclusive !== previous.closingInclusive)
+      )
+        throw new Error(
+          'O calendário do cartão só pode ser alterado quando não houver compras pendentes.',
+        );
       await db.runAsync(
         'UPDATE credit_cards SET name=?,name_key=?,account_id=?,payment_account_id=?,limit_cents=?,closing_day=?,due_day=?,closing_inclusive=?,auto_pay=?,color=?,updated_at=? WHERE id=?',
         ...params(value),

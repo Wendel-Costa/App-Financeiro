@@ -120,6 +120,8 @@ export function expenseFromTemplate(
   const paymentMethod =
     template.payment.mode === 'fixed' ? fixed.paymentMethod : overrides.paymentMethod;
   if (paymentMethod === null) throw new Error('Selecione uma forma de pagamento.');
+  if (paymentMethod === 'credit')
+    throw new Error('Compras rápidas no crédito ainda não estão disponíveis.');
   return expenseFromDraft(
     {
       date: template.dateMode === 'today' ? fixed.date : overrides.date,
@@ -143,7 +145,7 @@ export function newTemplateDraft(): TemplateDraft {
     account: { mode: 'fixed', value: null },
     description: { mode: 'fixed', value: '' },
     dateMode: 'today',
-    favorite: true,
+    favorite: false,
   };
 }
 export function templateDraftFromModel(model: TemplateInput): TemplateDraft {
@@ -173,7 +175,7 @@ export function templateDraftFromExpense(expense: Expense): TemplateDraft {
     account: { mode: 'fixed', value: expense.accountId },
     description: { mode: 'fixed', value: expense.description },
     dateMode: 'today',
-    favorite: true,
+    favorite: false,
   };
 }
 export function templateFromDraft(draft: TemplateDraft): TemplateInput {

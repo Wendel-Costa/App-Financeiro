@@ -1,11 +1,6 @@
 import { formatDateBR, parseFinancialDate } from '../../../core/dates/dates';
 import { formatBRL, parseBRL } from '../../../core/money/money';
-import {
-  assertManualExpense,
-  validateExpense,
-  type ExpenseInput,
-  type PaymentMethod,
-} from './expense';
+import { validateExpense, type ExpenseInput, type PaymentMethod } from './expense';
 
 export type ExpenseDraft = {
   date: string;
@@ -14,6 +9,7 @@ export type ExpenseDraft = {
   categoryId: string | null;
   paymentMethod: PaymentMethod;
   accountId: string | null;
+  cardId?: string;
   description: string;
 };
 export function newExpenseDraft(today: string): ExpenseDraft {
@@ -48,13 +44,13 @@ export function expenseFromDraft(draft: ExpenseDraft, today: string): ExpenseInp
       amountCents: parseBRL(draft.amount),
       categoryId: draft.categoryId,
       paymentMethod: draft.paymentMethod,
-      accountId: draft.accountId,
+      accountId: draft.paymentMethod === 'credit' ? null : draft.accountId,
+      ...(draft.paymentMethod === 'credit' && draft.cardId ? { cardId: draft.cardId } : {}),
       description: draft.description,
       kind: 'expense',
     },
     today,
   );
-  assertManualExpense(input);
   return input;
 }
 
@@ -67,6 +63,7 @@ export function draftFromExpense(expense: ExpenseInput): ExpenseDraft {
     categoryId: expense.categoryId,
     paymentMethod: expense.paymentMethod,
     accountId: expense.accountId,
+    ...(expense.cardId ? { cardId: expense.cardId } : {}),
     description: expense.description,
   };
 }
@@ -79,6 +76,7 @@ export function hasExpenseDraftChanges(draft: ExpenseDraft, initial: ExpenseDraf
     draft.categoryId !== initial.categoryId ||
     draft.paymentMethod !== initial.paymentMethod ||
     draft.accountId !== initial.accountId ||
+    draft.cardId !== initial.cardId ||
     draft.description !== initial.description
   );
 }

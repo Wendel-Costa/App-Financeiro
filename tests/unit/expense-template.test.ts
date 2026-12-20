@@ -116,7 +116,9 @@ describe('Modelos de gastos rápidos', () => {
       updatedAt: '',
     };
     const converted = templateFromDraft(templateDraftFromExpense(expense));
-    expect(converted).toEqual(fixed);
+    expect(converted).toEqual({ ...fixed, favorite: false });
+    expect(newTemplateDraft().favorite).toBe(false);
+    expect(draft.favorite).toBe(true);
     expect(canEditExpense(expense)).toBe(true);
     expect(canEditExpense({ ...expense, origin: 'fixed' })).toBe(false);
     expect(() => templateFromDraft(newTemplateDraft())).toThrow();

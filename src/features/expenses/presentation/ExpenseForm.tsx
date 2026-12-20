@@ -14,6 +14,8 @@ import { CompactAction } from '../../../shared/components/CompactAction';
 import { SelectMenu, type SelectOption } from '../../../shared/components/SelectMenu';
 import { colors, dimensions, radius, spacing } from '../../../theme';
 import type { Account } from '../../accounts/domain/account';
+import type { CreditCard } from '../../credit-cards/domain/credit-card';
+import { resolveCreditCycle } from '../../credit-invoices/domain/credit-cycle';
 import type { Category } from '../../categories/domain/category';
 import { PAYMENT_LABELS, PAYMENT_METHODS } from '../domain/expense';
 import { formatExpenseAmount, parseExpenseDate, type ExpenseDraft } from '../domain/expense-form';
@@ -269,6 +271,7 @@ type Props = {
   onChange: (patch: Partial<ExpenseDraft>) => void;
   categories: readonly Category[];
   accounts: readonly Account[];
+  cards: readonly CreditCard[];
   onCreateCategory: (name: string) => Promise<void>;
   onCreateAccount: (name: string) => Promise<void>;
   onSave: () => void;
@@ -283,6 +286,7 @@ export function ExpenseForm({
   onChange,
   categories,
   accounts,
+  cards,
   onCreateCategory,
   onCreateAccount,
   onSave,
@@ -292,6 +296,17 @@ export function ExpenseForm({
   busy,
   error,
 }: Props) {
+  const [cardOpen, setCardOpen] = useState(false);
+  const selectedCard = cards.find((card) => card.id === draft.cardId);
+  let duePreview = '';
+  if (draft.paymentMethod === 'credit' && selectedCard) {
+    try {
+      const cycle = resolveCreditCycle(parseExpenseDate(draft.date), selectedCard);
+      duePreview = `Fecha ${formatDateBR(cycle.closingDate)} · Vence ${formatDateBR(cycle.dueDate)}`;
+    } catch {
+      // Invalid or incomplete dates are handled by form validation at save.
+    }
+  }
   return (
     <View style={styles.form}>
       <DateField value={draft.date} onChange={(date) => onChange({ date })} busy={busy} />
@@ -339,31 +354,75 @@ export function ExpenseForm({
               accessibilityRole="button"
               accessibilityState={{
                 selected: draft.paymentMethod === method,
-                disabled: busy || method === 'credit',
+                disabled: busy,
               }}
-              disabled={busy || method === 'credit'}
-              onPress={() => onChange({ paymentMethod: method })}
-              style={[
-                styles.chip,
-                draft.paymentMethod === method && styles.selected,
-                method === 'credit' && styles.disabled,
-              ]}
+              disabled={busy}
+              onPress={() =>
+                onChange(
+                  method === draft.paymentMethod
+                    ? {}
+                    : {
+                        paymentMethod: method,
+                        ...(method === 'credit'
+                          ? { accountId: null }
+                          : {
+                              cardId: undefined,
+                              ...(draft.paymentMethod === 'credit' ? { accountId: null } : {}),
+                            }),
+                      },
+                )
+              }
+              style={[styles.chip, draft.paymentMethod === method && styles.selected]}
             >
               <AppText variant="label">{PAYMENT_LABELS[method]}</AppText>
             </Pressable>
           ))}
         </View>
       </View>
-      <Choice
-        label="Conta"
-        items={accounts}
-        value={draft.accountId}
-        onChange={(accountId) => onChange({ accountId })}
-        onCreate={onCreateAccount}
-        onPendingChange={onPendingAccount}
-        optional={draft.paymentMethod === 'cash'}
-        busy={busy}
-      />
+      {draft.paymentMethod === 'credit' ? (
+        <View style={styles.field}>
+          <SelectMenu
+            label="Cartão"
+            display={
+              selectedCard
+                ? selectedCard.name + (selectedCard.archived ? ' (arquivado)' : '')
+                : 'Selecionar'
+            }
+            value={draft.cardId ?? null}
+            options={cards
+              .filter((card) => !card.archived)
+              .map((card) => ({ id: card.id, name: card.name }))}
+            expanded={cardOpen}
+            disabled={busy}
+            onToggle={() => setCardOpen(!cardOpen)}
+            onSelect={(cardId) => {
+              onChange({ cardId: cardId ?? undefined });
+              setCardOpen(false);
+            }}
+          />
+          {!cards.some((card) => !card.archived) ? (
+            <AppText variant="caption" tone="secondary">
+              Cadastre um cartão ativo na aba Crédito.
+            </AppText>
+          ) : null}
+          {duePreview ? (
+            <AppText variant="caption" tone="secondary">
+              {duePreview}
+            </AppText>
+          ) : null}
+        </View>
+      ) : (
+        <Choice
+          label="Conta"
+          items={accounts}
+          value={draft.accountId}
+          onChange={(accountId) => onChange({ accountId })}
+          onCreate={onCreateAccount}
+          onPendingChange={onPendingAccount}
+          optional={draft.paymentMethod === 'cash'}
+          busy={busy}
+        />
+      )}
       <View style={styles.field}>
         <AppText variant="label">Descrição (opcional)</AppText>
         <TextInput

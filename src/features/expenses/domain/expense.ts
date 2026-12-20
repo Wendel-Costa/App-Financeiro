@@ -19,12 +19,14 @@ export type ExpenseInput = Readonly<{
   paymentMethod: PaymentMethod;
   amountCents: Cents;
   accountId: string | null;
+  cardId?: string;
   description: string;
   kind: ExpenseKind;
 }>;
 export type Expense = ExpenseInput &
   Readonly<{
     id: string;
+    invoiceId?: string;
     origin: ExpenseOrigin;
     cancelled: boolean;
     createdAt: string;
@@ -52,6 +54,12 @@ export function validateExpense(input: ExpenseInput, today: string): ExpenseInpu
     input.accountId === null
   )
     throw new Error('Selecione uma conta.');
+  if (input.paymentMethod === 'credit') {
+    if (!input.cardId || !UUID.test(input.cardId))
+      throw new Error('Selecione um cartão de crédito.');
+  } else if (input.cardId !== undefined) {
+    throw new Error('Cartão só pode ser vinculado a compras no crédito.');
+  }
   requirePositiveCents(input.amountCents);
   return { ...input, date, name, description };
 }
@@ -67,7 +75,6 @@ export function canEditExpense(expense: Expense): boolean {
   return (
     !expense.cancelled &&
     (expense.origin === 'manual' || expense.origin === 'template') &&
-    expense.kind === 'expense' &&
-    expense.paymentMethod !== 'credit'
+    expense.kind === 'expense'
   );
 }

@@ -56,9 +56,14 @@ describe('Formulário de gastos', () => {
       accountId,
     );
   });
-  it('bloqueia data futura e crédito ainda não integrado', () => {
+  it('bloqueia data futura e crédito sem cartão', () => {
     expect(() => expenseFromDraft({ ...draft, date: '20/02/2027' }, today)).toThrow();
     expect(() => expenseFromDraft({ ...draft, paymentMethod: 'credit' }, today)).toThrow();
+    expect(
+      expenseFromDraft({ ...draft, paymentMethod: 'credit', cardId: accountId, accountId }, today),
+    ).toEqual(
+      expect.objectContaining({ cardId: accountId, accountId: null, paymentMethod: 'credit' }),
+    );
   });
 });
 

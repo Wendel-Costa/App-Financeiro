@@ -139,7 +139,7 @@ export class ExpenseTemplateRepository {
   duplicate(id: string): Promise<ExpenseTemplate> {
     return this.session.transaction(async (db) => {
       const old = await readTemplate(db, id);
-      return insert(db, old);
+      return insert(db, { ...old, favorite: false });
     });
   }
   setFavorite(id: string, favorite: boolean): Promise<void> {

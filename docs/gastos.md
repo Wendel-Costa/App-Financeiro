@@ -1,4 +1,4 @@
-# Gastos — C15 e C16
+# Gastos — C15 a C18
 
 A aba Gastos consulta o total e os registros do ciclo selecionado. A lista é virtualizada e permite navegar entre ciclos anteriores e o atual.
 
@@ -8,15 +8,15 @@ A aba Gastos consulta o total e os registros do ciclo selecionado. A lista é vi
 - Salvar usa a persistência transacional existente. Ao salvar um novo gasto, retorna à aba; a edição retorna aos detalhes. A listagem recarrega ao ganhar foco e mostra o ciclo da última gravação.
 - O botão Cancelar, a seta do cabeçalho e a navegação de volta usam a mesma proteção de saída do Expo Router. Se houver mudança em algum campo, inclusive texto de uma nova categoria/conta ainda não salvo, a saída solicita confirmação. Um rascunho intacto não solicita confirmação. Durante gravações, a remoção da tela é bloqueada.
 - Categorias e contas aparecem como linhas de uma única caixa de seleção. É possível criar e selecionar um novo item ali; editar um gasto com categoria/conta arquivada mantém a referência existente. Categorias/contas já salvas são cadastros independentes e não são excluídas ao descartar o gasto.
-- O valor usa centavos inteiros. Datas futuras são rejeitadas. Dinheiro admite conta opcional; Pix, débito e boleto exigem conta. Crédito segue desabilitado até sua etapa própria.
-- Nos detalhes, editar e excluir são permitidos para gastos comuns ativos de origem manual ou de modelo, sem crédito. Excluir requer confirmação e cancela logicamente o registro; não apaga a linha do SQLite. Registros cancelados ficam fora da lista e do total.
+- O valor usa centavos inteiros. Datas futuras são rejeitadas. Dinheiro admite conta opcional; Pix, débito e boleto exigem conta. Crédito exige um cartão ativo, cujas contas vinculada e de pagamento estejam ativas. Selecionar crédito oculta a conta e exibe o cartão e a previsão da fatura.
+- Nos detalhes, editar e excluir são permitidos para gastos comuns ativos de origem manual ou de modelo, incluindo crédito em fatura não paga. Não há criação de modelo a partir de compra no crédito ainda. Excluir requer confirmação e cancela logicamente o registro; não apaga a linha do SQLite. Registros cancelados ficam fora da lista e do total.
 - Se a consulta ou gravação falhar, o aplicativo exibe o erro sem abandonar a edição.
 
 ## Pesquisa e filtros
 
 A busca considera nome, descrição, categoria, conta e forma de pagamento, sem distinguir acentos ou maiúsculas. Filtros combináveis: categoria, conta (incluindo sem conta), pagamento; ordenação por data e valor. Categorias/contas arquivadas podem ser usadas para pesquisar o histórico. Todos os filtros se restringem ao ciclo exibido. O total do ciclo continua integral; o contador mostra a quantidade encontrada. Limpar filtros restaura a consulta padrão.
 
-O C15 não alterou o esquema. O C16 acrescenta a migração 8 para [gastos rápidos](gastos-rapidos.md), sem nova dependência. Os fluxos integrados de crédito, gastos fixos e investimentos continuam reservados às próximas etapas.
+O C15 não alterou o esquema. O C16 acrescenta a migração 8 para [gastos rápidos](gastos-rapidos.md), sem nova dependência. O C18 acrescenta a migração 11 e o vínculo de crédito a faturas. Gastos fixos e investimentos continuam reservados às próximas etapas. O total da aba Gastos é o valor dos lançamentos pela data da compra, incluindo crédito; não representa o caixa ou saldo disponível. Pagamentos de faturas serão reconhecidos separadamente no C20.
 
 ## Validação no celular
 

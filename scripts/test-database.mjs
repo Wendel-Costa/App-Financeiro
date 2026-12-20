@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
+import { CreditInvoiceRepository } from '../build/database-tests/features/credit-invoices/infrastructure/credit-invoice-repository.js';
 import { CreditCardRepository } from '../build/database-tests/features/credit-cards/infrastructure/credit-card-repository.js';
 import { ExpenseTemplateRepository } from '../build/database-tests/features/expense-templates/infrastructure/expense-template-repository.js';
 import { initialQuickDraft } from '../build/database-tests/features/expense-templates/domain/expense-template.js';
@@ -838,7 +839,7 @@ test('edição e cancelamento preservam identidade e não duplicam gastos', asyn
   assert.equal(await count(db, 'expenses'), 1);
   await assert.rejects(repo.edit(original.id, sampleExpense, '2027-02-20'), /indisponível/);
 });
-test('impede gastos futuros, valores inválidos, crédito e aportes ainda não integrados', async (t) => {
+test('impede gastos futuros, valores inválidos, crédito sem cartão e aportes ainda não integrados', async (t) => {
   const { repo, db } = await expenseFixture(t);
   for (const patch of [
     { date: '2027-02-21' },
@@ -887,7 +888,30 @@ test('migração v7 para v8 preserva gastos anteriores e cria tabela de modelos'
   const session = new DatabaseSession(db);
   await new CycleRuleRepository(session).initialize(20);
   const expenses = new ExpenseRepository(session);
-  const old = await expenses.create(sampleExpense, '2027-02-20');
+  // Fixture written using the v7 schema, not the current repository (which requires v11).
+  const old = {
+    ...sampleExpense,
+    id: '00000000-0000-4000-8000-000000000500',
+    origin: 'manual',
+    cancelled: false,
+    createdAt: 'a',
+    updatedAt: 'b',
+  };
+  await db.runAsync(
+    'INSERT INTO expenses (id,date,name,category_id,payment_method,amount_cents,account_id,description,kind,origin,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    old.id,
+    old.date,
+    old.name,
+    old.categoryId,
+    old.paymentMethod,
+    old.amountCents,
+    old.accountId,
+    old.description,
+    old.kind,
+    old.origin,
+    old.createdAt,
+    old.updatedAt,
+  );
   await initializeDatabase(db);
   assert.deepEqual(await expenses.get(old.id), old);
   assert.equal(await count(db, 'expense_templates'), 0);
@@ -904,6 +928,7 @@ test('modelos criam, editam, duplicam, favoritam, reordenam e persistem após re
   const second = await models.duplicate(first.id);
   assert.notEqual(second.id, first.id);
   assert.equal(second.name, 'Almoço');
+  assert.equal(second.favorite, false);
   await models.edit(second.id, {
     ...second,
     name: 'Jantar',
@@ -922,7 +947,7 @@ test('modelos criam, editam, duplicam, favoritam, reordenam e persistem após re
   assert.deepEqual(
     persisted.map((x) => [x.name, x.favorite, x.amount.value]),
     [
-      ['Jantar', true, 3000],
+      ['Jantar', false, 3000],
       ['Almoço', false, 2000],
     ],
   );
@@ -1118,4 +1143,182 @@ test('cartões: cria, edita, arquiva, reativa e reabre sem perder dados', async 
     reactivated,
   );
   assert.deepEqual(await reopened.getAllAsync('PRAGMA foreign_key_check'), []);
+});
+
+async function creditFixture(t) {
+  const fixture = await expenseFixture(t);
+  const accounts = new AccountRepository(fixture.session);
+  const account = await accounts.create('Banco crédito');
+  const cards = new CreditCardRepository(fixture.session);
+  const card = await cards.create({
+    name: 'Cartão',
+    accountId: account.id,
+    paymentAccountId: account.id,
+    limitCents: 100000,
+    closingDay: 20,
+    dueDay: 25,
+    closingInclusive: true,
+    autoPay: false,
+    color: null,
+  });
+  const invoices = new CreditInvoiceRepository(fixture.session);
+  const purchase = {
+    ...sampleExpense,
+    date: '2027-01-10',
+    paymentMethod: 'credit',
+    cardId: card.id,
+    amountCents: 50000,
+  };
+  return { ...fixture, accounts, account, cards, card, invoices, purchase };
+}
+
+test('migração 11 mantém cartões e gastos comuns e prepara faturas sem fabricar registros', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db, MIGRATIONS.slice(0, 10));
+  const session = new DatabaseSession(db);
+  const account = await new AccountRepository(session).create('Banco legado');
+  const card = await new CreditCardRepository(session).create({
+    name: 'Legado',
+    accountId: account.id,
+    paymentAccountId: account.id,
+    limitCents: 10000,
+    closingDay: 31,
+    dueDay: 5,
+    closingInclusive: true,
+    autoPay: false,
+    color: null,
+  });
+  const id = '00000000-0000-4000-8000-000000000555';
+  await db.runAsync(
+    'INSERT INTO expenses (id,date,name,category_id,payment_method,amount_cents,account_id,description,kind,origin,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    id,
+    sampleExpense.date,
+    sampleExpense.name,
+    sampleExpense.categoryId,
+    sampleExpense.paymentMethod,
+    sampleExpense.amountCents,
+    null,
+    '',
+    'expense',
+    'manual',
+    'a',
+    'b',
+  );
+  await initializeDatabase(db);
+  assert.deepEqual(await new CreditCardRepository(session).get(card.id), card);
+  assert.equal(
+    (await new ExpenseRepository(session).get(id)).amountCents,
+    sampleExpense.amountCents,
+  );
+  assert.equal(await count(db, 'credit_invoices'), 0);
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+});
+
+test('compra integra gasto e fatura atômicos, reaproveita agrupamento e não mistura ciclos financeiros', async (t) => {
+  const { repo, db, purchase, card, invoices } = await creditFixture(t);
+  const first = await repo.create(purchase, '2027-02-20');
+  const second = await repo.create(
+    { ...purchase, date: '2027-01-20', amountCents: 10000 },
+    '2027-02-20',
+  );
+  const third = await repo.create(
+    { ...purchase, date: '2027-01-21', amountCents: 20000 },
+    '2027-02-20',
+  );
+  assert.equal(first.cardId, card.id);
+  assert.equal(first.accountId, card.accountId);
+  assert.equal(first.invoiceId, second.invoiceId);
+  assert.notEqual(first.invoiceId, third.invoiceId);
+  const list = await invoices.list(card.id);
+  assert.deepEqual(
+    list.map((i) => [i.closingDate, i.dueDate, i.totalCents, i.purchases.length]),
+    [
+      ['2027-02-20', '2027-02-25', 20000, 1],
+      ['2027-01-20', '2027-01-25', 60000, 2],
+    ],
+  );
+  assert.equal((await repo.listForCycle('2027-01-10')).totalCents, 50000);
+  assert.equal((await repo.listForCycle('2027-01-20')).totalCents, 30000);
+  assert.equal(await count(db, 'expenses'), 3);
+  assert.equal(await count(db, 'credit_invoices'), 2);
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+});
+
+test('edição, troca de forma, cancelamento e calendário preservam vínculos e limite', async (t) => {
+  const { repo, db, purchase, card, cards, invoices } = await creditFixture(t);
+  const first = await repo.create(purchase, '2027-02-20');
+  await assert.rejects(cards.edit(card.id, { ...card, closingDay: 10 }), /pendentes/);
+  await assert.rejects(cards.edit(card.id, { ...card, limitCents: 49999 }), /comprometido/);
+  await assert.rejects(
+    repo.create({ ...purchase, date: '2027-02-01', amountCents: 50001 }, '2027-02-20'),
+    /Limite insuficiente/,
+  );
+  assert.equal(await count(db, 'credit_invoices'), 1);
+  const changed = await repo.edit(
+    first.id,
+    { ...purchase, date: '2027-01-21', amountCents: 100000 },
+    '2027-02-20',
+  );
+  assert.equal(changed.id, first.id);
+  assert.notEqual(changed.invoiceId, first.invoiceId);
+  assert.equal((await invoices.list()).length, 1);
+  await assert.rejects(
+    repo.create({ ...purchase, amountCents: 1 }, '2027-02-20'),
+    /Limite insuficiente/,
+  );
+  const cash = await repo.edit(first.id, sampleExpense, '2027-02-20');
+  assert.equal(cash.invoiceId, undefined);
+  assert.equal((await invoices.list()).length, 0);
+  const next = await repo.create(purchase, '2027-02-20');
+  await repo.cancel(next.id);
+  assert.equal((await invoices.list()).length, 0);
+  await cards.edit(card.id, { ...card, closingDay: 10 });
+  const updated = await repo.create({ ...purchase, date: '2027-01-11' }, '2027-02-20');
+  assert.equal((await invoices.get(updated.invoiceId)).closingDate, '2027-02-10');
+  assert.equal((await invoices.get(first.invoiceId)).closingDate, '2027-01-20');
+});
+
+test('cartões isolados, compras simultâneas e faturas pagas não modificáveis', async (t) => {
+  const { repo, db, purchase, card, cards, invoices } = await creditFixture(t);
+  const results = await Promise.allSettled([
+    repo.create({ ...purchase, amountCents: 60000 }, '2027-02-20'),
+    repo.create({ ...purchase, amountCents: 60000 }, '2027-02-20'),
+  ]);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  const [saved] = await repo.list();
+  const other = await cards.create({ ...card, name: 'Outro' });
+  await repo.create({ ...purchase, cardId: other.id, amountCents: 100000 }, '2027-02-20');
+  assert.equal((await invoices.list(other.id))[0].totalCents, 100000);
+  // Simula uma fatura já paga para testar a proteção histórica. Pagamento real será C20.
+  await db.runAsync(
+    'UPDATE credit_invoices SET paid_on=? WHERE id=?',
+    '2027-01-25',
+    saved.invoiceId,
+  );
+  await assert.rejects(
+    repo.edit(saved.id, { ...purchase, amountCents: 1 }, '2027-02-20'),
+    /faturas pagas/,
+  );
+  await assert.rejects(repo.cancel(saved.id), /faturas pagas/);
+  await assert.rejects(repo.create({ ...purchase, amountCents: 1 }, '2027-02-20'), /já paga/);
+  await cards.edit(card.id, { ...card, closingDay: 15, dueDay: 20 });
+  await assert.rejects(repo.create({ ...purchase, amountCents: 1 }, '2027-02-20'), /já paga/);
+  await repo.create({ ...purchase, date: '2027-01-26', amountCents: 100000 }, '2027-02-20');
+  assert.equal((await invoices.get(saved.invoiceId)).closingDate, '2027-01-20');
+  assert.equal((await invoices.get(saved.invoiceId)).dueDate, '2027-01-25');
+});
+
+test('crédito exige cartão e contas ativos e o banco rejeita vínculos inconsistentes', async (t) => {
+  const { repo, db, purchase, card, cards, accounts, account } = await creditFixture(t);
+  await cards.setArchived(card.id, true);
+  await assert.rejects(repo.create(purchase, '2027-02-20'), /cartão ativo/);
+  await cards.setArchived(card.id, false);
+  await accounts.setArchived(account.id, true);
+  await assert.rejects(repo.create(purchase, '2027-02-20'), /contas do cartão/);
+  assert.equal(await count(db, 'credit_invoices'), 0);
+  const normal = await repo.create(sampleExpense, '2027-02-20');
+  await assert.rejects(
+    db.runAsync("UPDATE expenses SET payment_method='credit' WHERE id=?", normal.id),
+    /CHECK constraint failed/,
+  );
 });

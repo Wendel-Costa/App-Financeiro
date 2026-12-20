@@ -2,18 +2,32 @@ import { useFocusEffect, useLocalSearchParams, usePreventRemove, useRouter } fro
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
-import { formatDateBR } from '../../../core/dates/dates';
+import { formatDateBR, todayLocal } from '../../../core/dates/dates';
 import { formatBRL } from '../../../core/money/money';
 import { AppCard, AppText, ScreenContainer } from '../../../shared/components';
 import { CompactAction } from '../../../shared/components/CompactAction';
 import { colors, spacing } from '../../../theme';
 import { AccountRepository } from '../../accounts/infrastructure/account-repository';
+import { CreditCardRepository } from '../../credit-cards/infrastructure/credit-card-repository';
+import { CreditInvoiceRepository } from '../../credit-invoices/infrastructure/credit-invoice-repository';
+import {
+  invoiceStatus,
+  INVOICE_STATUS_LABELS,
+  type CreditInvoice,
+} from '../../credit-invoices/domain/credit-cycle';
 import { CategoryRepository } from '../../categories/infrastructure/category-repository';
 import type { FinancialCycle } from '../../financial-cycles/domain/financial-cycle';
 import { canEditExpense, PAYMENT_LABELS, type Expense } from '../domain/expense';
 import { ExpenseRepository } from '../infrastructure/expense-repository';
 
-type Details = { expense: Expense; cycle: FinancialCycle; category: string; account: string };
+type Details = {
+  expense: Expense;
+  cycle: FinancialCycle;
+  category: string;
+  account: string;
+  cardName?: string;
+  invoice?: CreditInvoice;
+};
 const ORIGINS: Record<Expense['origin'], string> = {
   manual: 'Manual',
   template: 'Gasto rápido',
@@ -37,6 +51,8 @@ export default function ExpenseDetailsScreen() {
   const session = useDatabase();
   const repo = useMemo(() => new ExpenseRepository(session), [session]);
   const categories = useMemo(() => new CategoryRepository(session), [session]);
+  const cards = useMemo(() => new CreditCardRepository(session), [session]);
+  const invoices = useMemo(() => new CreditInvoiceRepository(session), [session]);
   const accounts = useMemo(() => new AccountRepository(session), [session]);
   const [data, setData] = useState<Details | null>(null);
   const [error, setError] = useState('');
@@ -106,10 +122,12 @@ export default function ExpenseDetailsScreen() {
           }
           const expense = await repo.get(id);
           if (expense.cancelled) throw new Error('Gasto não encontrado.');
-          const [cycle, cats, accts] = await Promise.all([
+          const [cycle, cats, accts, card, invoice] = await Promise.all([
             repo.cycleFor(id),
             categories.list(true),
             accounts.list(true),
+            expense.cardId ? cards.get(expense.cardId) : Promise.resolve(undefined),
+            expense.invoiceId ? invoices.get(expense.invoiceId) : Promise.resolve(undefined),
           ]);
           const category = cats.find((c) => c.id === expense.categoryId);
           const account = accts.find((a) => a.id === expense.accountId);
@@ -117,6 +135,8 @@ export default function ExpenseDetailsScreen() {
             setData({
               expense,
               cycle,
+              cardName: card?.name,
+              invoice,
               category: category
                 ? `${category.name}${category.archived ? ' (arquivada)' : ''}`
                 : 'Categoria indisponível',
@@ -137,7 +157,7 @@ export default function ExpenseDetailsScreen() {
       return () => {
         active = false;
       };
-    }, [id, repo, categories, accounts, revision]),
+    }, [id, repo, categories, accounts, cards, invoices, revision]),
   );
   return (
     <ScreenContainer includeTopInset={false} includeBottomInset>
@@ -158,7 +178,24 @@ export default function ExpenseDetailsScreen() {
             <Field label="Data" value={formatDateBR(data.expense.date)} />
             <Field label="Categoria" value={data.category} />
             <Field label="Forma de pagamento" value={PAYMENT_LABELS[data.expense.paymentMethod]} />
-            <Field label="Conta" value={data.account} />
+            <Field
+              label={data.expense.paymentMethod === 'credit' ? 'Conta vinculada' : 'Conta'}
+              value={data.account}
+            />
+            {data.invoice ? (
+              <>
+                <Field label="Cartão" value={data.cardName ?? 'Cartão indisponível'} />
+                <Field
+                  label="Fechamento da fatura"
+                  value={formatDateBR(data.invoice.closingDate)}
+                />
+                <Field label="Vencimento" value={formatDateBR(data.invoice.dueDate)} />
+                <Field
+                  label="Status"
+                  value={INVOICE_STATUS_LABELS[invoiceStatus(data.invoice, todayLocal())]}
+                />
+              </>
+            ) : null}
             <Field
               label="Tipo"
               value={data.expense.kind === 'expense' ? 'Gasto comum' : 'Investimento'}
@@ -177,7 +214,7 @@ export default function ExpenseDetailsScreen() {
               {actionError}
             </AppText>
           ) : null}
-          {canEditExpense(data.expense) ? (
+          {canEditExpense(data.expense) && (!data.invoice || data.invoice.paidOn === null) ? (
             <View style={styles.actions}>
               <CompactAction
                 title="Editar"
@@ -188,16 +225,18 @@ export default function ExpenseDetailsScreen() {
                   router.push({ pathname: '/gasto-formulario', params: { id: data.expense.id } })
                 }
               />
-              <CompactAction
-                title="Criar modelo"
-                disabled={busy}
-                onPress={() =>
-                  router.push({
-                    pathname: '/gasto-modelo-formulario',
-                    params: { expenseId: data.expense.id },
-                  })
-                }
-              />
+              {data.expense.paymentMethod !== 'credit' ? (
+                <CompactAction
+                  title="Criar modelo"
+                  disabled={busy}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/gasto-modelo-formulario',
+                      params: { expenseId: data.expense.id },
+                    })
+                  }
+                />
+              ) : null}
               <CompactAction
                 title="Excluir"
                 filled

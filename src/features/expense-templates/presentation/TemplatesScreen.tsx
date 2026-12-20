@@ -51,6 +51,7 @@ export default function TemplatesScreen() {
   const [loadedRevision, setLoadedRevision] = useState(-1);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [orderingId, setOrderingId] = useState<string | null>(null);
   const locked = useRef(false);
   const confirming = useRef(false);
   const quick = useQuickActions(expenseRepo, () => setRevision((old) => old + 1));
@@ -162,7 +163,18 @@ export default function TemplatesScreen() {
         ? models.map((model, index) => (
             <AppCard key={model.id} style={styles.card}>
               <View style={styles.row}>
-                <View style={styles.grow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Ordenar ${model.name}`}
+                  accessibilityState={{ expanded: orderingId === model.id, disabled: blocked }}
+                  disabled={blocked}
+                  onPress={() => setOrderingId((old) => (old === model.id ? null : model.id))}
+                  style={({ pressed }) => [
+                    styles.grow,
+                    styles.modelTouch,
+                    pressed && styles.pressed,
+                  ]}
+                >
                   <AppText variant="label">{model.name}</AppText>
                   <AppText variant="caption" tone="secondary">
                     {model.amount.mode === 'fixed' && model.amount.value !== null
@@ -170,7 +182,7 @@ export default function TemplatesScreen() {
                       : 'Valor variável'}{' '}
                     · {needsQuickForm(model) ? 'Preencher campos' : 'Um toque'}
                   </AppText>
-                </View>
+                </Pressable>
                 <IconAction
                   name={model.favorite ? 'star' : 'star-outline'}
                   label={(model.favorite ? 'Desfavoritar ' : 'Favoritar ') + model.name}
@@ -213,23 +225,27 @@ export default function TemplatesScreen() {
                   disabled={blocked}
                   onPress={() => confirmRemove(model)}
                 />
-                <IconAction
-                  name="chevron-up"
-                  label={`Subir ${model.name}`}
-                  disabled={blocked || index === 0}
-                  onPress={() => {
-                    void mutate(() => repo.move(model.id, -1));
-                  }}
-                />
-                <IconAction
-                  name="chevron-down"
-                  label={`Descer ${model.name}`}
-                  disabled={blocked || index === models.length - 1}
-                  onPress={() => {
-                    void mutate(() => repo.move(model.id, 1));
-                  }}
-                />
               </View>
+              {orderingId === model.id ? (
+                <View style={styles.orderRow}>
+                  <IconAction
+                    name="chevron-up"
+                    label={`Subir ${model.name}`}
+                    disabled={blocked || index === 0}
+                    onPress={() => {
+                      void mutate(() => repo.move(model.id, -1));
+                    }}
+                  />
+                  <IconAction
+                    name="chevron-down"
+                    label={`Descer ${model.name}`}
+                    disabled={blocked || index === models.length - 1}
+                    onPress={() => {
+                      void mutate(() => repo.move(model.id, 1));
+                    }}
+                  />
+                </View>
+              ) : null}
             </AppCard>
           ))
         : null}
@@ -240,6 +256,18 @@ const styles = StyleSheet.create({
   card: { gap: spacing.xs },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs },
   grow: { flex: 1 },
+  modelTouch: {
+    minHeight: dimensions.minimumTouchTarget,
+    justifyContent: 'center',
+    borderRadius: radius.sm,
+  },
+  orderRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
   icon: {
     minHeight: dimensions.minimumTouchTarget,
     minWidth: dimensions.minimumTouchTarget,

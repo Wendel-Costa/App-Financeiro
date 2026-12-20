@@ -3,6 +3,13 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
+import { formatDateBR, todayLocal } from '../../../core/dates/dates';
+import {
+  invoiceStatus,
+  INVOICE_STATUS_LABELS,
+  type InvoiceSummary,
+} from '../../credit-invoices/domain/credit-cycle';
+import { CreditInvoiceRepository } from '../../credit-invoices/infrastructure/credit-invoice-repository';
 import { formatBRL } from '../../../core/money/money';
 import { AppCard, AppText, ScreenContainer } from '../../../shared/components';
 import { CompactAction } from '../../../shared/components/CompactAction';
@@ -16,8 +23,11 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
   const session = useDatabase();
   const router = useRouter();
   const repo = useMemo(() => new CreditCardRepository(session), [session]);
+  const invoiceRepo = useMemo(() => new CreditInvoiceRepository(session), [session]);
   const accountRepo = useMemo(() => new AccountRepository(session), [session]);
   const [cards, setCards] = useState<CreditCard[]>([]);
+  const [invoices, setInvoices] = useState<InvoiceSummary[]>([]);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loadingState, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -31,11 +41,16 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
       let active = true;
       setLoading(true);
       setError('');
-      Promise.all([repo.list(true), accountRepo.list(true)])
-        .then(([cards, accounts]) => {
+      Promise.all([
+        repo.list(true),
+        accountRepo.list(true),
+        inTab ? invoiceRepo.list() : Promise.resolve([]),
+      ])
+        .then(([cards, accounts, invoices]) => {
           if (active) {
             setCards(cards);
             setAccounts(accounts);
+            setInvoices(invoices);
           }
         })
         .catch((err: unknown) => {
@@ -51,7 +66,7 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
       return () => {
         active = false;
       };
-    }, [repo, accountRepo, retry]),
+    }, [repo, accountRepo, invoiceRepo, inTab, retry]),
   );
   async function change(card: CreditCard) {
     if (lock.current) return;
@@ -137,6 +152,65 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
       </AppCard>
     );
   }
+  function invoiceRow(invoice: InvoiceSummary) {
+    const name = cards.find((card) => card.id === invoice.cardId)?.name ?? 'Cartão indisponível';
+    const status = invoiceStatus(invoice, todayLocal());
+    return (
+      <AppCard key={invoice.id} style={styles.card}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Fatura ${name} ${formatDateBR(invoice.closingDate)}`}
+          accessibilityState={{ expanded: expandedId === invoice.id }}
+          onPress={() => setExpandedId((old) => (old === invoice.id ? null : invoice.id))}
+          style={({ pressed }) => [styles.row, styles.touch, pressed && styles.pressed]}
+        >
+          <View style={styles.grow}>
+            <AppText variant="label">{name}</AppText>
+            <AppText variant="caption" tone="secondary">
+              Vence {formatDateBR(invoice.dueDate)}
+            </AppText>
+          </View>
+          <View>
+            <AppText variant="label">{formatBRL(invoice.totalCents)}</AppText>
+            <AppText variant="caption" tone={status === 'overdue' ? 'error' : 'secondary'}>
+              {INVOICE_STATUS_LABELS[status]}
+            </AppText>
+          </View>
+          <Ionicons
+            name={expandedId === invoice.id ? 'chevron-up' : 'chevron-down'}
+            size={18}
+            color={colors.textSecondary}
+          />
+        </Pressable>
+        {expandedId === invoice.id ? (
+          <>
+            <AppText variant="caption" tone="secondary">
+              Fechamento: {formatDateBR(invoice.closingDate)}
+            </AppText>
+            {invoice.purchases.map((purchase) => (
+              <Pressable
+                key={purchase.id}
+                accessibilityRole="button"
+                accessibilityLabel={`Detalhes de ${purchase.name}`}
+                onPress={() =>
+                  router.push({ pathname: '/gasto-detalhes', params: { id: purchase.id } })
+                }
+                style={({ pressed }) => [styles.purchase, styles.row, pressed && styles.pressed]}
+              >
+                <View style={styles.grow}>
+                  <AppText>{purchase.name}</AppText>
+                  <AppText variant="caption" tone="secondary">
+                    {formatDateBR(purchase.date)}
+                  </AppText>
+                </View>
+                <AppText variant="label">{formatBRL(purchase.amountCents)}</AppText>
+              </Pressable>
+            ))}
+          </>
+        ) : null}
+      </AppCard>
+    );
+  }
   const active = cards.filter((c) => !c.archived);
   const archived = cards.filter((c) => c.archived);
   return (
@@ -171,6 +245,16 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
           ) : (
             <AppText tone="secondary">Nenhum cartão ativo.</AppText>
           )}
+          {inTab && cards.length ? (
+            <>
+              <AppText variant="heading">Faturas</AppText>
+              {invoices.length ? (
+                invoices.map(invoiceRow)
+              ) : (
+                <AppText tone="secondary">Nenhuma fatura registrada.</AppText>
+              )}
+            </>
+          ) : null}
           {archived.length ? (
             <>
               <AppText variant="label" tone="secondary">
@@ -192,6 +276,11 @@ const styles = StyleSheet.create({
   archived: { backgroundColor: colors.secondary },
   touch: { minHeight: dimensions.minimumTouchTarget, borderRadius: radius.md },
   pressed: { backgroundColor: colors.secondary },
+  purchase: {
+    minHeight: dimensions.minimumTouchTarget,
+    borderTopColor: colors.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   icon: {
     width: 38,
     height: 38,

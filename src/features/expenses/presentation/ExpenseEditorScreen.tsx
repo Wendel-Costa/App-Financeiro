@@ -16,6 +16,9 @@ import type { Account } from '../../accounts/domain/account';
 import { AccountRepository } from '../../accounts/infrastructure/account-repository';
 import type { Category } from '../../categories/domain/category';
 import { CategoryRepository } from '../../categories/infrastructure/category-repository';
+import type { CreditCard } from '../../credit-cards/domain/credit-card';
+import { CreditCardRepository } from '../../credit-cards/infrastructure/credit-card-repository';
+import { CreditInvoiceRepository } from '../../credit-invoices/infrastructure/credit-invoice-repository';
 import { CycleRuleRepository } from '../../financial-cycles/infrastructure/cycle-rule-repository';
 import { canEditExpense } from '../domain/expense';
 import {
@@ -37,10 +40,13 @@ export default function ExpenseEditorScreen() {
   const repo = useMemo(() => new ExpenseRepository(session), [session]);
   const categoryRepo = useMemo(() => new CategoryRepository(session), [session]);
   const accountRepo = useMemo(() => new AccountRepository(session), [session]);
+  const cardRepo = useMemo(() => new CreditCardRepository(session), [session]);
+  const invoiceRepo = useMemo(() => new CreditInvoiceRepository(session), [session]);
   const cycleRepo = useMemo(() => new CycleRuleRepository(session), [session]);
   const [data, setData] = useState<EditorData | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [cards, setCards] = useState<CreditCard[]>([]);
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -60,10 +66,11 @@ export default function ExpenseEditorScreen() {
       setLoadError('');
       async function load() {
         try {
-          const [rules, cats, accts] = await Promise.all([
+          const [rules, cats, accts, cards] = await Promise.all([
             cycleRepo.list(),
             categoryRepo.list(true),
             accountRepo.list(true),
+            cardRepo.list(true),
           ]);
           if (!rules.length)
             throw new Error('Configure o ciclo financeiro antes de registrar gastos.');
@@ -72,12 +79,15 @@ export default function ExpenseEditorScreen() {
             if (typeof id !== 'string' || !id) throw new Error('Gasto não encontrado.');
             const expense = await repo.get(id);
             if (!canEditExpense(expense)) throw new Error('Gasto indisponível para edição manual.');
+            if (expense.invoiceId && (await invoiceRepo.get(expense.invoiceId)).paidOn !== null)
+              throw new Error('Compras de faturas pagas exigem correção do pagamento.');
             initial = draftFromExpense(expense);
           }
           if (active) {
             setData({ initial, draft: { ...initial } });
             setCategories(cats);
             setAccounts(accts);
+            setCards(cards);
           }
         } catch (err) {
           if (active)
@@ -92,7 +102,7 @@ export default function ExpenseEditorScreen() {
       return () => {
         active = false;
       };
-    }, [repo, categoryRepo, accountRepo, cycleRepo, id, revision]),
+    }, [repo, categoryRepo, accountRepo, cardRepo, invoiceRepo, cycleRepo, id, revision]),
   );
 
   const dirty =
@@ -132,6 +142,10 @@ export default function ExpenseEditorScreen() {
     else router.replace('/gastos');
   }
   function update(patch: Partial<ExpenseDraft>) {
+    if (patch.paymentMethod === 'credit' && pendingAccount) {
+      setError('Conclua ou cancele a criação da conta antes de trocar a forma de pagamento.');
+      return;
+    }
     setData((old) => (old ? { ...old, draft: { ...old.draft, ...patch } } : old));
     setError('');
   }
@@ -202,6 +216,7 @@ export default function ExpenseEditorScreen() {
               onChange={update}
               categories={categories}
               accounts={accounts}
+              cards={cards}
               onCreateCategory={(name) => createNamed('category', name)}
               onCreateAccount={(name) => createNamed('account', name)}
               onPendingCategory={setPendingCategory}

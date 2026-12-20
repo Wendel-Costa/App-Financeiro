@@ -102,3 +102,7 @@ Excluir um modelo não remove os gastos gerados. Consulte [gastos rápidos](gast
 ## C17 — nomes fixos e cartões
 
 A migração 9 reconstrói a tabela de modelos de gastos rápidos, preservando identificadores, campos, favoritos e ordem, e substitui o nome duplo pelo nome fixo do gasto. A migração 10 cria a tabela `credit_cards`, com referências às contas, limite em centavos, dias de fechamento e vencimento, preferências de fechamento e pagamento automático, cor opcional e arquivamento lógico. Nenhuma fatura ou compra é criada nesta etapa. Veja [cartões](cartoes.md).
+
+## C18 — ciclos de crédito e faturas
+
+A migração 11 cria `credit_invoices` com cartão, intervalo civil de compras, fechamento, vencimento, data de pagamento inicialmente nula e identificador estável. Acrescenta `expenses.invoice_id` com chave estrangeira e CHECK exigindo vínculo exclusivamente em compras no crédito. Os gastos comuns e cartões existentes são preservados. Faturas e compras são gravadas juntas em uma transação. O total da fatura é derivado dos gastos ativos vinculados; cancelamentos não somam, e faturas vazias não são exibidas. Consulte [faturas](faturas.md).
