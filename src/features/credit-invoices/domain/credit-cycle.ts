@@ -6,11 +6,7 @@ import {
   shiftMonth,
   type FinancialDate,
 } from '../../../core/dates/dates';
-import {
-  formatBRL,
-  requireNonNegativeCents,
-  requirePositiveCents,
-} from '../../../core/money/money';
+export { assertAvailableCredit } from '../../credit-cards/domain/credit-limit';
 
 export type CreditCalendar = Readonly<{
   closingDay: number;
@@ -89,19 +85,4 @@ export function invoiceStatus(
   if (date > invoice.dueDate) return 'overdue';
   if (date >= invoice.endExclusive) return 'closed';
   return 'open';
-}
-/** Baseline transaction guard; subsequent commit expands the user-facing limit workflow. */
-export function assertAvailableCredit(
-  limitCents: number,
-  usedCents: number,
-  amountCents: number,
-): void {
-  requireNonNegativeCents(limitCents);
-  requireNonNegativeCents(usedCents);
-  requirePositiveCents(amountCents);
-  const available = Math.max(0, limitCents - usedCents);
-  if (amountCents > available)
-    throw new Error(
-      `Limite insuficiente.\nDisponível: ${formatBRL(available)}\nValor da compra: ${formatBRL(amountCents)}\nExcede o limite em ${formatBRL(amountCents - available)}.`,
-    );
 }

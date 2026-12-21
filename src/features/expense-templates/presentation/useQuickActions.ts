@@ -48,7 +48,7 @@ export function useQuickActions(repo: ExpenseRepository, onRefresh: () => void) 
         // A second tap immediately after the first completed is also ignored.
         cooldown.current = { id: template.id, until: Date.now() + 900 };
         setNotice(expense);
-        publishSavedExpenseDate(expense.date);
+        if (expense.paymentMethod !== 'credit') publishSavedExpenseDate(expense.date);
         onRefresh();
       }
     } catch (err) {

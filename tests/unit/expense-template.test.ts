@@ -23,6 +23,7 @@ const fixed: TemplateInput = {
   description: { mode: 'fixed', value: '' },
   dateMode: 'today',
   favorite: true,
+  card: { mode: 'variable', value: null },
 };
 describe('Modelos de gastos rápidos', () => {
   it('executa modelo fixo ignorando alterações em campos fixos', () => {
@@ -69,7 +70,7 @@ describe('Modelos de gastos rápidos', () => {
       expect.objectContaining({ amountCents: 1234, date: '2026-12-18', description: 'Outro' }),
     );
   });
-  it('exige campos variáveis obrigatórios e rejeita crédito e datas futuras', () => {
+  it('exige campos variáveis obrigatórios e rejeita crédito sem cartão e datas futuras', () => {
     const model: TemplateInput = {
       ...fixed,
       payment: { mode: 'variable', value: null },
@@ -84,8 +85,33 @@ describe('Modelos de gastos rápidos', () => {
       expenseFromTemplate(model, { ...draft, paymentMethod: 'pix', date: '20/12/2026' }, today),
     ).toThrow(/futura/);
     expect(() =>
-      validateTemplate({ ...fixed, payment: { mode: 'fixed', value: 'credit' } }),
-    ).toThrow(/pagamento/);
+      validateTemplate({
+        ...fixed,
+        payment: { mode: 'fixed', value: 'credit' },
+        card: { mode: 'fixed', value: null },
+      }),
+    ).toThrow(/cartão/);
+  });
+  it('permite crédito fixo e exige cartão variável quando necessário', () => {
+    const cardId = '00000000-0000-4000-8000-000000000003';
+    const model = validateTemplate({
+      ...fixed,
+      payment: { mode: 'fixed', value: 'credit' },
+      card: { mode: 'fixed', value: cardId },
+    });
+    expect(needsQuickForm(model)).toBe(false);
+    const input = expenseFromTemplate(
+      model,
+      { ...initialQuickDraft(model, today), cardId: 'outro' },
+      today,
+    );
+    expect(input).toMatchObject({ paymentMethod: 'credit', cardId, accountId: null });
+    const variable = validateTemplate({ ...model, card: { mode: 'variable', value: null } });
+    expect(needsQuickForm(variable)).toBe(true);
+    expect(() => expenseFromTemplate(variable, initialQuickDraft(variable, today), today)).toThrow(
+      /crédito/,
+    );
+    expect(newTemplateDraft().payment.value).toBeNull();
   });
   it('valida valor em centavos, categoria e conta, inclusive dinheiro sem conta', () => {
     expect(() => validateTemplate({ ...fixed, amount: { mode: 'fixed', value: 0 } })).toThrow();

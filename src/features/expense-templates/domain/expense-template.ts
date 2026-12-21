@@ -18,6 +18,7 @@ export type TemplateInput = {
   category: Field<string>;
   payment: Field<PaymentMethod>;
   account: Field<string>;
+  card: Field<string>;
   description: Field<string>;
   dateMode: DateMode;
   favorite: boolean;
@@ -33,7 +34,7 @@ export type QuickDraft = Omit<ExpenseDraft, 'paymentMethod'> & {
   paymentMethod: PaymentMethod | null;
 };
 
-export const MANUAL_PAYMENT_METHODS = PAYMENT_METHODS.filter((method) => method !== 'credit');
+const unusedReference = (): Field<string> => ({ mode: 'variable', value: null });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function field<T>(input: Field<T>, validate: (value: T | null) => T | null): Field<T> {
@@ -56,11 +57,21 @@ export function validateTemplate(input: TemplateInput): TemplateInput {
   const amount = field(input.amount, (value) => requirePositiveCents(value));
   const category = field(input.category, (value) => reference(value, 'uma categoria', false));
   const payment = field(input.payment, (value) => {
-    if (value === null || !MANUAL_PAYMENT_METHODS.some((method) => method === value))
+    if (value === null || !PAYMENT_METHODS.some((method) => method === value))
       throw new Error('Selecione uma forma de pagamento disponível.');
     return value;
   });
-  const account = field(input.account, (value) => reference(value, 'uma conta', true));
+  const onlyCredit = payment.mode === 'fixed' && payment.value === 'credit';
+  const canUseCredit = payment.mode !== 'fixed' || payment.value === 'credit';
+  const account = onlyCredit
+    ? unusedReference()
+    : field(input.account, (value) => reference(value, 'uma conta', true));
+  const card = canUseCredit
+    ? field(input.card, (value) => {
+        if (!value || !UUID.test(value)) throw new Error('Selecione um cartão de crédito válido.');
+        return value;
+      })
+    : unusedReference();
   const description = field(input.description, (value) => text(value, 'Descrição', 500, false));
   if (input.dateMode !== 'today' && input.dateMode !== 'manual')
     throw new Error('Modo da data inválido.');
@@ -78,28 +89,30 @@ export function validateTemplate(input: TemplateInput): TemplateInput {
     category,
     payment,
     account,
+    card,
     description,
     dateMode: input.dateMode,
     favorite: input.favorite,
   };
 }
 export function needsQuickForm(template: TemplateInput): boolean {
-  return (
-    template.dateMode === 'manual' ||
-    [
-      template.amount,
-      template.category,
-      template.payment,
-      template.account,
-      template.description,
-    ].some((item) => item.mode !== 'fixed')
-  );
+  const requiredFields = [
+    template.amount,
+    template.category,
+    template.payment,
+    template.description,
+  ];
+  if (template.payment.mode === 'fixed' && template.payment.value === 'credit')
+    requiredFields.push(template.card);
+  else if (template.payment.mode === 'fixed') requiredFields.push(template.account);
+  return template.dateMode === 'manual' || requiredFields.some((item) => item.mode !== 'fixed');
 }
 function given<T>(field: Field<T>): T | null {
   return field.mode === 'variable' ? null : field.value;
 }
 export function initialQuickDraft(template: TemplateInput, today: string): QuickDraft {
   const amount = given(template.amount);
+  const cardId = given(template.card);
   return {
     date: template.dateMode === 'today' ? formatDateBR(today) : '',
     name: template.name,
@@ -107,6 +120,7 @@ export function initialQuickDraft(template: TemplateInput, today: string): Quick
     categoryId: given(template.category),
     paymentMethod: given(template.payment),
     accountId: given(template.account),
+    ...(cardId ? { cardId } : {}),
     description: given(template.description) ?? '',
   };
 }
@@ -120,8 +134,7 @@ export function expenseFromTemplate(
   const paymentMethod =
     template.payment.mode === 'fixed' ? fixed.paymentMethod : overrides.paymentMethod;
   if (paymentMethod === null) throw new Error('Selecione uma forma de pagamento.');
-  if (paymentMethod === 'credit')
-    throw new Error('Compras rápidas no crédito ainda não estão disponíveis.');
+  const cardId = template.card.mode === 'fixed' ? fixed.cardId : overrides.cardId;
   return expenseFromDraft(
     {
       date: template.dateMode === 'today' ? fixed.date : overrides.date,
@@ -130,6 +143,7 @@ export function expenseFromTemplate(
       categoryId: template.category.mode === 'fixed' ? fixed.categoryId : overrides.categoryId,
       paymentMethod,
       accountId: template.account.mode === 'fixed' ? fixed.accountId : overrides.accountId,
+      ...(paymentMethod === 'credit' && cardId ? { cardId } : {}),
       description:
         template.description.mode === 'fixed' ? fixed.description : overrides.description,
     },
@@ -141,8 +155,9 @@ export function newTemplateDraft(): TemplateDraft {
     name: '',
     amount: { mode: 'fixed', value: '' },
     category: { mode: 'fixed', value: null },
-    payment: { mode: 'fixed', value: 'pix' },
+    payment: { mode: 'fixed', value: null },
     account: { mode: 'fixed', value: null },
+    card: unusedReference(),
     description: { mode: 'fixed', value: '' },
     dateMode: 'today',
     favorite: false,
@@ -159,20 +174,28 @@ export function templateDraftFromModel(model: TemplateInput): TemplateDraft {
     category: { ...model.category },
     payment: { ...model.payment },
     account: { ...model.account },
+    card: { ...model.card },
     description: { ...model.description },
     dateMode: model.dateMode,
     favorite: model.favorite,
   };
 }
 export function templateDraftFromExpense(expense: Expense): TemplateDraft {
-  if (expense.cancelled || expense.kind !== 'expense' || expense.paymentMethod === 'credit')
+  if (expense.cancelled || expense.kind !== 'expense')
     throw new Error('Este gasto não pode virar um modelo nesta etapa.');
   return {
     name: expense.name,
     amount: { mode: 'fixed', value: formatBRL(expense.amountCents).replace('R$ ', '') },
     category: { mode: 'fixed', value: expense.categoryId },
     payment: { mode: 'fixed', value: expense.paymentMethod },
-    account: { mode: 'fixed', value: expense.accountId },
+    account:
+      expense.paymentMethod === 'credit'
+        ? unusedReference()
+        : { mode: 'fixed', value: expense.accountId },
+    card:
+      expense.paymentMethod === 'credit'
+        ? { mode: 'fixed', value: expense.cardId ?? null }
+        : unusedReference(),
     description: { mode: 'fixed', value: expense.description },
     dateMode: 'today',
     favorite: false,

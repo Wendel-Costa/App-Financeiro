@@ -17,13 +17,13 @@ const draft = {
   paymentMethod: 'cash' as const,
 };
 describe('Formulário de gastos', () => {
-  it('inicia com data de hoje em português e Pix', () => {
+  it('inicia com data de hoje em português e nenhuma forma de pagamento', () => {
     expect(newExpenseDraft(today)).toEqual({
       date: '19/02/2027',
       name: '',
       amount: '',
       categoryId: null,
-      paymentMethod: 'pix',
+      paymentMethod: null,
       accountId: null,
       description: '',
     });

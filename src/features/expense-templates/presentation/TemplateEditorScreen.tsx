@@ -5,6 +5,8 @@ import { useDatabase } from '../../../core/database/DatabaseProvider';
 import { AppCard, AppText, ScreenContainer } from '../../../shared/components';
 import { CompactAction } from '../../../shared/components/CompactAction';
 import { colors, spacing } from '../../../theme';
+import type { CreditCard } from '../../credit-cards/domain/credit-card';
+import { CreditCardRepository } from '../../credit-cards/infrastructure/credit-card-repository';
 import type { Account } from '../../accounts/domain/account';
 import { AccountRepository } from '../../accounts/infrastructure/account-repository';
 import type { Category } from '../../categories/domain/category';
@@ -29,9 +31,11 @@ export default function TemplateEditorScreen() {
   const repo = useMemo(() => new ExpenseTemplateRepository(session), [session]);
   const expenses = useMemo(() => new ExpenseRepository(session), [session]);
   const cats = useMemo(() => new CategoryRepository(session), [session]);
+  const cardsRepo = useMemo(() => new CreditCardRepository(session), [session]);
   const accts = useMemo(() => new AccountRepository(session), [session]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [cards, setCards] = useState<CreditCard[]>([]);
   const [data, setData] = useState<{ initial: TemplateDraft; draft: TemplateDraft } | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -57,9 +61,10 @@ export default function TemplateEditorScreen() {
             (id && expenseId)
           )
             throw new Error('Modelo inválido.');
-          const [categories, accounts, initial] = await Promise.all([
+          const [categories, accounts, cards, initial] = await Promise.all([
             cats.list(true),
             accts.list(true),
+            cardsRepo.list(true),
             id
               ? repo.get(id).then(templateDraftFromModel)
               : expenseId
@@ -69,6 +74,7 @@ export default function TemplateEditorScreen() {
           if (active) {
             setCategories(categories);
             setAccounts(accounts);
+            setCards(cards);
             setData({ initial, draft: initial });
           }
         } catch (err) {
@@ -84,7 +90,7 @@ export default function TemplateEditorScreen() {
       return () => {
         active = false;
       };
-    }, [id, expenseId, repo, expenses, cats, accts]),
+    }, [id, expenseId, repo, expenses, cats, accts, cardsRepo]),
   );
   function back() {
     if (router.canGoBack()) router.back();
@@ -133,6 +139,7 @@ export default function TemplateEditorScreen() {
                 onChange={update}
                 categories={categories}
                 accounts={accounts}
+                cards={cards}
                 busy={busy || leaving}
               />
               {error ? (

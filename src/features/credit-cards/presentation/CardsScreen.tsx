@@ -16,6 +16,8 @@ import { CompactAction } from '../../../shared/components/CompactAction';
 import { colors, radius, spacing, dimensions } from '../../../theme';
 import type { Account } from '../../accounts/domain/account';
 import { AccountRepository } from '../../accounts/infrastructure/account-repository';
+import type { CreditLimit } from '../domain/credit-limit';
+import { CreditLimitRepository } from '../infrastructure/credit-limit-repository';
 import type { CreditCard } from '../domain/credit-card';
 import { CreditCardRepository } from '../infrastructure/credit-card-repository';
 
@@ -23,6 +25,8 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
   const session = useDatabase();
   const router = useRouter();
   const repo = useMemo(() => new CreditCardRepository(session), [session]);
+  const limitRepo = useMemo(() => new CreditLimitRepository(session), [session]);
+  const [limits, setLimits] = useState<CreditLimit[]>([]);
   const invoiceRepo = useMemo(() => new CreditInvoiceRepository(session), [session]);
   const accountRepo = useMemo(() => new AccountRepository(session), [session]);
   const [cards, setCards] = useState<CreditCard[]>([]);
@@ -45,12 +49,14 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
         repo.list(true),
         accountRepo.list(true),
         inTab ? invoiceRepo.list() : Promise.resolve([]),
+        inTab ? limitRepo.list() : Promise.resolve([]),
       ])
-        .then(([cards, accounts, invoices]) => {
+        .then(([cards, accounts, invoices, limits]) => {
           if (active) {
             setCards(cards);
             setAccounts(accounts);
             setInvoices(invoices);
+            setLimits(limits);
           }
         })
         .catch((err: unknown) => {
@@ -66,7 +72,7 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
       return () => {
         active = false;
       };
-    }, [repo, accountRepo, invoiceRepo, inTab, retry]),
+    }, [repo, accountRepo, invoiceRepo, limitRepo, inTab, retry]),
   );
   async function change(card: CreditCard) {
     if (lock.current) return;
@@ -88,6 +94,8 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
     return account ? account.name + (account.archived ? ' (arquivada)' : '') : 'Conta indisponível';
   }
   function row(card: CreditCard) {
+    const limit = limits.find((item) => item.cardId === card.id);
+    const progress = Math.min(100, limit?.utilizationPercent ?? 0);
     return (
       <AppCard key={card.id} style={[styles.card, card.archived && styles.archived]}>
         <Pressable
@@ -124,6 +132,40 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
             </AppText>
           </View>
         </View>
+        {inTab && limit ? (
+          <View style={styles.limitBlock}>
+            <View
+              style={styles.track}
+              accessibilityRole="progressbar"
+              accessibilityLabel={`Limite utilizado de ${card.name}`}
+              accessibilityValue={{
+                min: 0,
+                max: 100,
+                now: Math.round(progress),
+                text:
+                  limit.utilizationPercent === null
+                    ? 'Sem limite'
+                    : `${limit.utilizationPercent.toFixed(0)}%`,
+              }}
+            >
+              <View style={[styles.fill, { width: `${progress}%` }]} />
+            </View>
+            <View style={styles.row}>
+              <View style={styles.grow}>
+                <AppText variant="caption" tone="secondary">
+                  Utilizado
+                </AppText>
+                <AppText variant="label">{formatBRL(limit.usedCents)}</AppText>
+              </View>
+              <View style={styles.grow}>
+                <AppText variant="caption" tone="secondary">
+                  Disponível
+                </AppText>
+                <AppText variant="label">{formatBRL(limit.availableCents)}</AppText>
+              </View>
+            </View>
+          </View>
+        ) : null}
         <View style={styles.row}>
           <AppText variant="caption" tone="secondary" style={styles.grow}>
             Pagamento: {accountName(card.paymentAccountId)}
@@ -269,6 +311,9 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
   );
 }
 const styles = StyleSheet.create({
+  limitBlock: { gap: spacing.xs },
+  track: { height: 5, backgroundColor: colors.secondary, borderRadius: 3, overflow: 'hidden' },
+  fill: { height: 5, backgroundColor: colors.accent, borderRadius: 3 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   grow: { flex: 1 },
   end: { justifyContent: 'flex-end' },

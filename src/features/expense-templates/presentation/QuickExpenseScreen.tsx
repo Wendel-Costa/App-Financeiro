@@ -6,6 +6,10 @@ import { todayLocal } from '../../../core/dates/dates';
 import { AppCard, AppText, ScreenContainer } from '../../../shared/components';
 import { CompactAction } from '../../../shared/components/CompactAction';
 import { colors, spacing } from '../../../theme';
+import type { CreditLimit } from '../../credit-cards/domain/credit-limit';
+import { CreditLimitRepository } from '../../credit-cards/infrastructure/credit-limit-repository';
+import type { CreditCard } from '../../credit-cards/domain/credit-card';
+import { CreditCardRepository } from '../../credit-cards/infrastructure/credit-card-repository';
 import type { Account } from '../../accounts/domain/account';
 import { AccountRepository } from '../../accounts/infrastructure/account-repository';
 import type { Category } from '../../categories/domain/category';
@@ -29,9 +33,13 @@ export default function QuickExpenseScreen() {
   const templates = useMemo(() => new ExpenseTemplateRepository(session), [session]);
   const expenses = useMemo(() => new ExpenseRepository(session), [session]);
   const cats = useMemo(() => new CategoryRepository(session), [session]);
+  const cardsRepo = useMemo(() => new CreditCardRepository(session), [session]);
+  const limitRepo = useMemo(() => new CreditLimitRepository(session), [session]);
+  const [limits, setLimits] = useState<CreditLimit[]>([]);
   const accts = useMemo(() => new AccountRepository(session), [session]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [cards, setCards] = useState<CreditCard[]>([]);
   const [data, setData] = useState<{
     template: ExpenseTemplate;
     initial: QuickDraft;
@@ -55,16 +63,20 @@ export default function QuickExpenseScreen() {
       async function load() {
         try {
           if (typeof id !== 'string' || !id) throw new Error('Modelo não encontrado.');
-          const [template, categories, accounts] = await Promise.all([
+          const [template, categories, accounts, cards, limits] = await Promise.all([
             templates.get(id),
             cats.list(true),
             accts.list(true),
+            cardsRepo.list(true),
+            limitRepo.list(),
           ]);
           const initial = initialQuickDraft(template, todayLocal());
           if (active) {
             setData({ template, initial, draft: initial });
             setCategories(categories);
             setAccounts(accounts);
+            setCards(cards);
+            setLimits(limits);
           }
         } catch (err) {
           if (active)
@@ -79,7 +91,7 @@ export default function QuickExpenseScreen() {
       return () => {
         active = false;
       };
-    }, [templates, cats, accts, id]),
+    }, [templates, cats, accts, cardsRepo, limitRepo, id]),
   );
   function back() {
     if (router.canGoBack()) router.back();
@@ -92,7 +104,7 @@ export default function QuickExpenseScreen() {
     setError('');
     try {
       const expense = await expenses.createFromTemplate(data.template.id, data.draft, todayLocal());
-      publishSavedExpenseDate(expense.date);
+      if (expense.paymentMethod !== 'credit') publishSavedExpenseDate(expense.date);
       publishQuickNotice(expense);
       allowExit();
       back();
@@ -123,6 +135,8 @@ export default function QuickExpenseScreen() {
               draft={data.draft}
               categories={categories}
               accounts={accounts}
+              cards={cards}
+              limits={limits}
               busy={busy || leaving}
               onChange={(patch) => {
                 setData((old) => (old ? { ...old, draft: { ...old.draft, ...patch } } : old));

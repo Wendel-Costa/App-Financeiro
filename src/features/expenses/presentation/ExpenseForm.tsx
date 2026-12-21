@@ -14,6 +14,8 @@ import { CompactAction } from '../../../shared/components/CompactAction';
 import { SelectMenu, type SelectOption } from '../../../shared/components/SelectMenu';
 import { colors, dimensions, radius, spacing } from '../../../theme';
 import type { Account } from '../../accounts/domain/account';
+import type { CreditLimit } from '../../credit-cards/domain/credit-limit';
+import { CreditLimitHint } from '../../credit-cards/presentation/CreditLimitHint';
 import type { CreditCard } from '../../credit-cards/domain/credit-card';
 import { resolveCreditCycle } from '../../credit-invoices/domain/credit-cycle';
 import type { Category } from '../../categories/domain/category';
@@ -272,6 +274,7 @@ type Props = {
   categories: readonly Category[];
   accounts: readonly Account[];
   cards: readonly CreditCard[];
+  limits: readonly CreditLimit[];
   onCreateCategory: (name: string) => Promise<void>;
   onCreateAccount: (name: string) => Promise<void>;
   onSave: () => void;
@@ -287,6 +290,7 @@ export function ExpenseForm({
   categories,
   accounts,
   cards,
+  limits,
   onCreateCategory,
   onCreateAccount,
   onSave,
@@ -405,6 +409,11 @@ export function ExpenseForm({
               Cadastre um cartão ativo na aba Crédito.
             </AppText>
           ) : null}
+          <CreditLimitHint
+            limit={limits.find((item) => item.cardId === draft.cardId)}
+            amount={draft.amount}
+            archived={selectedCard?.archived}
+          />
           {duePreview ? (
             <AppText variant="caption" tone="secondary">
               {duePreview}

@@ -127,7 +127,10 @@ export function ExpenseFilters({ value, onChange, categories, accounts }: Props)
             value={value.paymentMethod}
             options={[
               { id: null, name: 'Todos' },
-              ...PAYMENT_METHODS.map((method) => ({ id: method, name: PAYMENT_LABELS[method] })),
+              ...PAYMENT_METHODS.filter((method) => method !== 'credit').map((method) => ({
+                id: method,
+                name: PAYMENT_LABELS[method],
+              })),
             ]}
             onSelect={(id) => onChange({ ...value, paymentMethod: id as PaymentMethod | null })}
           />

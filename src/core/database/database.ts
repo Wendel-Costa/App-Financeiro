@@ -262,6 +262,78 @@ export const MIGRATIONS: readonly Migration[] = [
       `CREATE INDEX credit_invoices_card ON credit_invoices(card_id,closing_date,id)`,
     ],
   },
+  {
+    version: 12,
+    name: 'credit_limit_and_templates',
+    statements: [
+      `CREATE TABLE expense_templates_v3 (
+        id TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 36),
+        name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 160),
+        amount_mode TEXT NOT NULL CHECK (amount_mode IN ('fixed','variable','suggested')),
+        amount_cents INTEGER CHECK (amount_cents IS NULL OR (typeof(amount_cents) = 'integer' AND amount_cents BETWEEN 1 AND 9007199254740991)),
+        category_mode TEXT NOT NULL CHECK (category_mode IN ('fixed','variable','suggested')),
+        category_id TEXT REFERENCES categories(id),
+        payment_mode TEXT NOT NULL CHECK (payment_mode IN ('fixed','variable','suggested')),
+        payment_method TEXT CHECK (payment_method IS NULL OR payment_method IN ('debit','credit','pix','cash','boleto')),
+        account_mode TEXT NOT NULL CHECK (account_mode IN ('fixed','variable','suggested')),
+        account_id TEXT REFERENCES accounts(id),
+        card_mode TEXT NOT NULL CHECK (card_mode IN ('fixed','variable','suggested')),
+        card_id TEXT REFERENCES credit_cards(id),
+        description_mode TEXT NOT NULL CHECK (description_mode IN ('fixed','variable','suggested')),
+        description TEXT CHECK (description IS NULL OR length(description) <= 500),
+        date_mode TEXT NOT NULL CHECK (date_mode IN ('today','manual')),
+        favorite INTEGER NOT NULL CHECK (favorite IN (0,1)),
+        position INTEGER NOT NULL CHECK (typeof(position) = 'integer' AND position >= 0),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK ((amount_mode = 'variable') = (amount_cents IS NULL)),
+        CHECK ((category_mode = 'variable') = (category_id IS NULL)),
+        CHECK ((payment_mode = 'variable') = (payment_method IS NULL)),
+        CHECK ((description_mode = 'variable') = (description IS NULL)),
+        CHECK (account_mode <> 'variable' OR account_id IS NULL),
+        CHECK (account_mode <> 'fixed' OR account_id IS NOT NULL OR (payment_mode = 'fixed' AND payment_method = 'cash')),
+        CHECK ((card_mode = 'variable') = (card_id IS NULL)),
+        CHECK (payment_mode <> 'fixed' OR payment_method = 'credit' OR card_mode = 'variable'),
+        CHECK (payment_mode <> 'fixed' OR payment_method <> 'credit' OR account_mode = 'variable')
+      )`,
+      `INSERT INTO expense_templates_v3 (id,name,amount_mode,amount_cents,category_mode,category_id,payment_mode,payment_method,account_mode,account_id,card_mode,card_id,description_mode,description,date_mode,favorite,position,created_at,updated_at)
+        SELECT id,name,amount_mode,amount_cents,category_mode,category_id,payment_mode,payment_method,account_mode,account_id,'variable',NULL,description_mode,description,date_mode,favorite,position,created_at,updated_at FROM expense_templates`,
+      `DROP TABLE expense_templates`,
+      `ALTER TABLE expense_templates_v3 RENAME TO expense_templates`,
+      `CREATE INDEX expense_templates_order ON expense_templates(position,id)`,
+      `CREATE TRIGGER credit_limit_expense_insert BEFORE INSERT ON expenses
+        WHEN NEW.payment_method='credit' AND NEW.cancelled=0
+        BEGIN
+          SELECT RAISE(ABORT,'Fatura paga') WHERE EXISTS(SELECT 1 FROM credit_invoices WHERE id=NEW.invoice_id AND paid_on IS NOT NULL);
+          SELECT RAISE(ABORT,'Limite insuficiente') WHERE EXISTS(
+            SELECT 1 FROM credit_cards c JOIN credit_invoices ni ON ni.card_id=c.id
+            WHERE ni.id=NEW.invoice_id AND NEW.amount_cents > c.limit_cents - COALESCE((
+              SELECT SUM(e.amount_cents) FROM expenses e JOIN credit_invoices i ON i.id=e.invoice_id
+              WHERE i.card_id=c.id AND i.paid_on IS NULL AND e.cancelled=0
+            ),0)
+          );
+        END`,
+      `CREATE TRIGGER credit_limit_expense_update BEFORE UPDATE OF amount_cents,invoice_id,payment_method,cancelled ON expenses
+        WHEN NEW.payment_method='credit' AND NEW.cancelled=0
+        BEGIN
+          SELECT RAISE(ABORT,'Fatura paga') WHERE EXISTS(SELECT 1 FROM credit_invoices WHERE id=NEW.invoice_id AND paid_on IS NOT NULL);
+          SELECT RAISE(ABORT,'Limite insuficiente') WHERE EXISTS(
+            SELECT 1 FROM credit_cards c JOIN credit_invoices ni ON ni.card_id=c.id
+            WHERE ni.id=NEW.invoice_id AND NEW.amount_cents > c.limit_cents - COALESCE((
+              SELECT SUM(e.amount_cents) FROM expenses e JOIN credit_invoices i ON i.id=e.invoice_id
+              WHERE i.card_id=c.id AND i.paid_on IS NULL AND e.cancelled=0 AND e.id<>OLD.id
+            ),0)
+          );
+        END`,
+      `CREATE TRIGGER credit_limit_card_update BEFORE UPDATE OF limit_cents ON credit_cards
+        BEGIN
+          SELECT RAISE(ABORT,'Limite menor que o valor comprometido') WHERE NEW.limit_cents < COALESCE((
+            SELECT SUM(e.amount_cents) FROM expenses e JOIN credit_invoices i ON i.id=e.invoice_id
+            WHERE i.card_id=OLD.id AND i.paid_on IS NULL AND e.cancelled=0
+          ),0);
+        END`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

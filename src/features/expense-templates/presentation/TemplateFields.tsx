@@ -4,14 +4,16 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { AppText } from '../../../shared/components';
 import { SelectMenu, type SelectOption } from '../../../shared/components/SelectMenu';
 import { colors, dimensions, radius, spacing } from '../../../theme';
-import { PAYMENT_LABELS, type PaymentMethod } from '../../expenses/domain/expense';
+import { PAYMENT_LABELS, PAYMENT_METHODS, type PaymentMethod } from '../../expenses/domain/expense';
 import { DateField } from '../../expenses/presentation/ExpenseForm';
 import { formatExpenseAmount } from '../../expenses/domain/expense-form';
 import type { Category } from '../../categories/domain/category';
+import type { CreditCard } from '../../credit-cards/domain/credit-card';
+import type { CreditLimit } from '../../credit-cards/domain/credit-limit';
+import { CreditLimitHint } from '../../credit-cards/presentation/CreditLimitHint';
 import type { Account } from '../../accounts/domain/account';
 import {
   FIELD_MODES,
-  MANUAL_PAYMENT_METHODS,
   type Field,
   type FieldMode,
   type QuickDraft,
@@ -153,7 +155,7 @@ function PaymentChoice({
       value={value}
       onSelect={(id) => onSelect(id as PaymentMethod | null)}
       busy={busy}
-      options={MANUAL_PAYMENT_METHODS.map((method) => ({
+      options={PAYMENT_METHODS.map((method) => ({
         id: method,
         name: PAYMENT_LABELS[method],
       }))}
@@ -196,12 +198,18 @@ function ModeField<T>({
   );
 }
 
-type Context = { categories: readonly Category[]; accounts: readonly Account[]; busy: boolean };
+type Context = {
+  categories: readonly Category[];
+  accounts: readonly Account[];
+  cards: readonly CreditCard[];
+  busy: boolean;
+};
 export function TemplateEditorFields({
   draft,
   onChange,
   categories,
   accounts,
+  cards,
   busy,
 }: { draft: TemplateDraft; onChange: (patch: Partial<TemplateDraft>) => void } & Context) {
   return (
@@ -253,24 +261,42 @@ export function TemplateEditorFields({
           busy={busy}
         />
       </ModeField>
-      <ModeField
-        label="Conta do gasto"
-        field={draft.account}
-        onChange={(account) => onChange({ account })}
-        busy={busy}
-      >
-        <NamedChoice
-          label="Conta"
-          items={accounts}
-          value={draft.account.value}
-          onSelect={(value) => onChange({ account: { ...draft.account, value } })}
+      {draft.payment.mode !== 'fixed' || draft.payment.value !== 'credit' ? (
+        <ModeField
+          label="Conta do gasto"
+          field={draft.account}
+          onChange={(account) => onChange({ account })}
           busy={busy}
-          optional={
-            draft.account.mode === 'suggested' ||
-            (draft.payment.mode === 'fixed' && draft.payment.value === 'cash')
-          }
-        />
-      </ModeField>
+        >
+          <NamedChoice
+            label="Conta"
+            items={accounts}
+            value={draft.account.value}
+            onSelect={(value) => onChange({ account: { ...draft.account, value } })}
+            busy={busy}
+            optional={
+              draft.account.mode === 'suggested' ||
+              (draft.payment.mode === 'fixed' && draft.payment.value === 'cash')
+            }
+          />
+        </ModeField>
+      ) : null}
+      {draft.payment.mode !== 'fixed' || draft.payment.value === 'credit' ? (
+        <ModeField
+          label="Cartão de crédito"
+          field={draft.card}
+          onChange={(card) => onChange({ card })}
+          busy={busy}
+        >
+          <NamedChoice
+            label="Cartão"
+            items={cards}
+            value={draft.card.value}
+            onSelect={(value) => onChange({ card: { ...draft.card, value } })}
+            busy={busy}
+          />
+        </ModeField>
+      ) : null}
       <ModeField
         label="Descrição do gasto"
         field={draft.description}
@@ -328,14 +354,19 @@ export function QuickFields({
   onChange,
   categories,
   accounts,
+  cards,
+  limits,
   busy,
 }: {
   template: TemplateInput;
   draft: QuickDraft;
+  limits: readonly CreditLimit[];
   onChange: (patch: Partial<QuickDraft>) => void;
 } & Context) {
   const visible = (field: { mode: FieldMode }) => field.mode !== 'fixed';
   const payment = template.payment.mode === 'fixed' ? template.payment.value : draft.paymentMethod;
+  const cardId = template.card.mode === 'fixed' ? template.card.value : draft.cardId;
+  const card = cards.find((item) => item.id === cardId);
   return (
     <View style={styles.form}>
       {visible(template.amount) ? (
@@ -364,7 +395,7 @@ export function QuickFields({
           busy={busy}
         />
       ) : null}
-      {visible(template.account) ? (
+      {payment !== null && payment !== 'credit' && visible(template.account) ? (
         <NamedChoice
           label="Conta"
           items={accounts}
@@ -373,6 +404,33 @@ export function QuickFields({
           busy={busy}
           optional={payment === 'cash'}
         />
+      ) : null}
+      {payment === 'credit' ? (
+        <View style={styles.field}>
+          {visible(template.card) ? (
+            <NamedChoice
+              label="Cartão"
+              items={cards}
+              value={draft.cardId ?? null}
+              onSelect={(cardId) => onChange({ cardId: cardId ?? undefined })}
+              busy={busy}
+            />
+          ) : (
+            <AppText variant="caption" tone="secondary">
+              {card ? card.name : 'Cartão indisponível'}
+            </AppText>
+          )}
+          {!cards.some((c) => !c.archived) ? (
+            <AppText variant="caption" tone="secondary">
+              Cadastre um cartão ativo na aba Crédito.
+            </AppText>
+          ) : null}
+          <CreditLimitHint
+            limit={limits.find((item) => item.cardId === cardId)}
+            amount={draft.amount}
+            archived={card?.archived}
+          />
+        </View>
       ) : null}
       {template.dateMode === 'manual' ? (
         <DateField value={draft.date} onChange={(date) => onChange({ date })} busy={busy} />

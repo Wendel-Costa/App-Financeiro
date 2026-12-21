@@ -23,6 +23,8 @@ type Row = {
   payment_method: PaymentMethod | null;
   account_mode: FieldMode;
   account_id: string | null;
+  card_mode: FieldMode;
+  card_id: string | null;
   description_mode: FieldMode;
   description: string | null;
   date_mode: DateMode;
@@ -40,6 +42,7 @@ function convert(row: Row): ExpenseTemplate {
     category: { mode: row.category_mode, value: row.category_id },
     payment: { mode: row.payment_mode, value: row.payment_method },
     account: { mode: row.account_mode, value: row.account_id },
+    card: { mode: row.card_mode, value: row.card_id },
     description: { mode: row.description_mode, value: row.description },
     dateMode: row.date_mode,
     favorite: row.favorite === 1,
@@ -61,6 +64,13 @@ async function validateReferences(db: DatabaseReader, value: TemplateInput): Pro
     );
     if (!category || category.archived) throw new Error('Selecione uma categoria ativa no modelo.');
   }
+  if (value.card.value !== null) {
+    const card = await db.getFirstAsync<{ archived: number }>(
+      'SELECT archived FROM credit_cards WHERE id=?',
+      value.card.value,
+    );
+    if (!card || card.archived) throw new Error('Selecione um cartão ativo no modelo.');
+  }
   if (value.account.value !== null) {
     const account = await db.getFirstAsync<{ archived: number }>(
       'SELECT archived FROM accounts WHERE id=?',
@@ -80,6 +90,8 @@ function params(value: TemplateInput) {
     value.payment.value,
     value.account.mode,
     value.account.value,
+    value.card.mode,
+    value.card.value,
     value.description.mode,
     value.description.value,
     value.dateMode,
@@ -95,7 +107,7 @@ async function insert(db: TransactionConnection, input: TemplateInput): Promise<
   if (!generated) throw new Error('Identificador indisponível.');
   const now = new Date().toISOString();
   await db.runAsync(
-    'INSERT INTO expense_templates (id,name,amount_mode,amount_cents,category_mode,category_id,payment_mode,payment_method,account_mode,account_id,description_mode,description,date_mode,favorite,position,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    'INSERT INTO expense_templates (id,name,amount_mode,amount_cents,category_mode,category_id,payment_mode,payment_method,account_mode,account_id,card_mode,card_id,description_mode,description,date_mode,favorite,position,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     generated.id,
     ...params(value),
     generated.position,
@@ -123,7 +135,7 @@ export class ExpenseTemplateRepository {
       await readTemplate(db, id);
       await validateReferences(db, value);
       await db.runAsync(
-        'UPDATE expense_templates SET name=?,amount_mode=?,amount_cents=?,category_mode=?,category_id=?,payment_mode=?,payment_method=?,account_mode=?,account_id=?,description_mode=?,description=?,date_mode=?,favorite=?,updated_at=? WHERE id=?',
+        'UPDATE expense_templates SET name=?,amount_mode=?,amount_cents=?,category_mode=?,category_id=?,payment_mode=?,payment_method=?,account_mode=?,account_id=?,card_mode=?,card_id=?,description_mode=?,description=?,date_mode=?,favorite=?,updated_at=? WHERE id=?',
         ...params(value),
         new Date().toISOString(),
         id,

@@ -23,6 +23,7 @@ export function QuickNotice({
         <View style={styles.notice}>
           <AppText variant="caption" accessibilityLiveRegion="polite" style={styles.grow}>
             {notice.name} · {formatBRL(notice.amountCents)} registrado
+            {notice.paymentMethod === 'credit' ? ' em Crédito' : ''}
           </AppText>
           <CompactAction title="Desfazer" accent disabled={busy} onPress={onUndo} />
           <CompactAction

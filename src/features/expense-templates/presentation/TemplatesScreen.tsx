@@ -169,6 +169,8 @@ export default function TemplatesScreen() {
                   accessibilityState={{ expanded: orderingId === model.id, disabled: blocked }}
                   disabled={blocked}
                   onPress={() => setOrderingId((old) => (old === model.id ? null : model.id))}
+                  onLongPress={() => setOrderingId(model.id)}
+                  delayLongPress={450}
                   style={({ pressed }) => [
                     styles.grow,
                     styles.modelTouch,
@@ -243,6 +245,12 @@ export default function TemplatesScreen() {
                     onPress={() => {
                       void mutate(() => repo.move(model.id, 1));
                     }}
+                  />
+                  <IconAction
+                    name="close-outline"
+                    label={`Ocultar ordenação de ${model.name}`}
+                    disabled={blocked}
+                    onPress={() => setOrderingId(null)}
                   />
                 </View>
               ) : null}

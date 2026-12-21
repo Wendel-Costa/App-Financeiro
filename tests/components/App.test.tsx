@@ -23,6 +23,8 @@ import CardEditorRoute from '../../src/app/cartao-formulario';
 import { CreditInvoiceRepository } from '../../src/features/credit-invoices/infrastructure/credit-invoice-repository';
 import { resolveCreditCycle } from '../../src/features/credit-invoices/domain/credit-cycle';
 import type { CreditCard } from '../../src/features/credit-cards/domain/credit-card';
+import { CreditLimitRepository } from '../../src/features/credit-cards/infrastructure/credit-limit-repository';
+import { creditLimit } from '../../src/features/credit-cards/domain/credit-limit';
 import { CreditCardRepository } from '../../src/features/credit-cards/infrastructure/credit-card-repository';
 import QuickExpenseRoute from '../../src/app/gasto-rapido';
 import { ExpenseTemplateRepository } from '../../src/features/expense-templates/infrastructure/expense-template-repository';
@@ -111,6 +113,13 @@ jest.mock('../../src/features/credit-cards/infrastructure/credit-card-repository
     }
     async setArchived() {
       throw new Error('Mock de arquivamento não configurado.');
+    }
+  },
+}));
+jest.mock('../../src/features/credit-cards/infrastructure/credit-limit-repository', () => ({
+  CreditLimitRepository: class {
+    async list() {
+      return [];
     }
   },
 }));
@@ -466,6 +475,9 @@ describe('Cadastro e listagem de gastos', () => {
     expect(await screen.findByLabelText('Nome do gasto')).toBeOnTheScreen();
     expect(screen).toHavePathname('/gasto-formulario');
     expect(screen.queryByText('Total do ciclo')).toBeNull();
+    for (const name of ['Pix', 'Débito', 'Crédito', 'Dinheiro', 'Boleto']) {
+      expect(screen.getByRole('button', { name, selected: false })).toBeOnTheScreen();
+    }
     await fireEvent.press(screen.getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen).toHavePathname('/gastos'));
     expect(screen.queryByLabelText('Nome do gasto')).toBeNull();
@@ -524,6 +536,7 @@ describe('Cadastro e listagem de gastos', () => {
     await fireEvent.changeText(screen.getByLabelText('Nome da categoria'), 'Faculdade');
     await fireEvent.press(screen.getByRole('button', { name: 'Salvar categoria' }));
     expect(await screen.findByText('Faculdade')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Pix' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Conta' }));
     await fireEvent.press(screen.getByRole('button', { name: '+ Nova conta' }));
     await fireEvent.changeText(screen.getByLabelText('Nome da conta'), 'Banco exemplo');
@@ -718,11 +731,32 @@ const quickModel: ExpenseTemplate = {
   description: { mode: 'fixed', value: '' },
   dateMode: 'today',
   favorite: true,
+  card: { mode: 'variable', value: null },
   position: 0,
   createdAt: '',
   updatedAt: '',
 };
 describe('Gastos rápidos', () => {
+  it('mantém favoritos em rolagem horizontal e não inclui modelos desfavoritados', async () => {
+    mockExpenseCycle();
+    const favorites = Array.from({ length: 6 }, (_, i) => ({
+      ...quickModel,
+      id: 'favorite-' + i,
+      name: 'Atalho ' + i,
+      position: i,
+    }));
+    jest
+      .spyOn(ExpenseTemplateRepository.prototype, 'list')
+      .mockResolvedValue([
+        ...favorites,
+        { ...quickModel, id: 'hidden', name: 'Oculto', favorite: false },
+      ]);
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    const scroll = await screen.findByTestId('quick-favorites-scroll');
+    expect(scroll).toHaveProp('horizontal', true);
+    expect(screen.getByRole('button', { name: 'Registrar Atalho 5' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Registrar Oculto' })).toBeNull();
+  });
   it('registra em um toque, impede toque repetido e oferece desfazer', async () => {
     const { cycle, list } = mockExpenseCycle();
     jest.spyOn(ExpenseTemplateRepository.prototype, 'list').mockResolvedValue([quickModel]);
@@ -895,7 +929,7 @@ describe('Ordenação dos gastos rápidos', () => {
     const first = await screen.findByRole('button', { name: 'Ordenar Almoço' });
     expect(screen.queryByRole('button', { name: 'Subir Almoço' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Descer Café' })).toBeNull();
-    await fireEvent.press(first);
+    await fireEvent(first, 'longPress');
     expect(screen.getByRole('button', { name: 'Subir Almoço' })).toBeDisabled();
     await fireEvent.press(screen.getByRole('button', { name: 'Descer Almoço' }));
     await waitFor(() => expect(move).toHaveBeenCalledWith(quickModel.id, 1));
@@ -906,6 +940,9 @@ describe('Ordenação dos gastos rápidos', () => {
     expect(screen.queryByRole('button', { name: 'Descer Almoço' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Descer Café' })).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Ordenar Café' }));
+    expect(screen.queryByRole('button', { name: 'Descer Café' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ordenar Café' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Ocultar ordenação de Café' }));
     expect(screen.queryByRole('button', { name: 'Descer Café' })).toBeNull();
   });
 });
@@ -940,7 +977,7 @@ describe('Compras e faturas de crédito', () => {
     const create = jest
       .spyOn(ExpenseRepository.prototype, 'create')
       .mockImplementation(async () => {
-        list.mockResolvedValue({ cycle, expenses: [expense], totalCents: expense.amountCents });
+        list.mockResolvedValue({ cycle, expenses: [], totalCents: 0 });
         return expense;
       });
     await renderRouter(routes, { initialUrl: '/gastos' });
@@ -960,10 +997,16 @@ describe('Compras e faturas de crédito', () => {
         todayLocal(),
       ),
     );
-    expect(await screen.findByRole('button', { name: 'Detalhes de Mercado' })).toBeOnTheScreen();
+    expect(await screen.findByText('Nenhum gasto neste ciclo.')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Detalhes de Mercado' })).toBeNull();
+    expect(await screen.findByText(/registrado em Crédito/)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Fechar confirmação' }));
   });
   it('apresenta fatura com total e permite expandir compras sem duplicá-las', async () => {
     jest.spyOn(CreditCardRepository.prototype, 'list').mockResolvedValue([testCard]);
+    jest
+      .spyOn(CreditLimitRepository.prototype, 'list')
+      .mockResolvedValue([creditLimit(testCard.id, 100000, 2500)]);
     const cycle = resolveCreditCycle('2027-01-10', testCard);
     jest.spyOn(CreditInvoiceRepository.prototype, 'list').mockResolvedValue([
       {
@@ -986,6 +1029,8 @@ describe('Compras e faturas de crédito', () => {
     await renderRouter(routes, { initialUrl: '/credito' });
     const invoice = await screen.findByRole('button', { name: 'Fatura Cartão Teste 20/01/2027' });
     expect(screen.getByText('R$ 12,50')).toBeOnTheScreen();
+    expect(screen.getByText('R$ 25,00')).toBeOnTheScreen();
+    expect(screen.getByText('R$ 975,00')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Detalhes de Mercado' })).toBeNull();
     await fireEvent.press(invoice);
     expect(screen.getByRole('button', { name: 'Detalhes de Mercado' })).toBeOnTheScreen();

@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { formatBRL } from '../../../core/money/money';
 import { AppText } from '../../../shared/components';
 import { colors, dimensions, radius, spacing } from '../../../theme';
@@ -14,12 +15,22 @@ export function QuickFavorites({
   busy: boolean;
   onActivate: (model: ExpenseTemplate) => void;
 }) {
+  const [viewportWidth, setViewportWidth] = useState(0);
   const favorites = models.filter((model) => model.favorite);
   if (!favorites.length) return null;
   return (
     <View style={styles.block}>
       <AppText variant="heading">Gastos rápidos</AppText>
-      <View style={styles.wrap}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        nestedScrollEnabled
+        directionalLockEnabled
+        keyboardShouldPersistTaps="handled"
+        testID="quick-favorites-scroll"
+        onLayout={(event) => setViewportWidth(event.nativeEvent.layout.width)}
+        contentContainerStyle={styles.wrap}
+      >
         {favorites.map((model) => (
           <Pressable
             key={model.id}
@@ -30,6 +41,7 @@ export function QuickFavorites({
             onPress={() => onActivate(model)}
             style={({ pressed }) => [
               styles.item,
+              viewportWidth > 0 && { maxWidth: viewportWidth },
               pressed && styles.pressed,
               busy && styles.disabled,
             ]}
@@ -49,20 +61,20 @@ export function QuickFavorites({
             </View>
           </Pressable>
         ))}
-      </View>
+      </ScrollView>
     </View>
   );
 }
 const styles = StyleSheet.create({
   block: { gap: spacing.xs },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  wrap: { flexDirection: 'row', gap: spacing.xs },
   item: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
     minHeight: dimensions.minimumTouchTarget,
     minWidth: 100,
-    maxWidth: '100%',
+    flexShrink: 0,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
     borderWidth: 1,

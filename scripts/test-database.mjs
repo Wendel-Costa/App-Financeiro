@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
+import { CreditLimitRepository } from '../build/database-tests/features/credit-cards/infrastructure/credit-limit-repository.js';
 import { CreditInvoiceRepository } from '../build/database-tests/features/credit-invoices/infrastructure/credit-invoice-repository.js';
 import { CreditCardRepository } from '../build/database-tests/features/credit-cards/infrastructure/credit-card-repository.js';
 import { ExpenseTemplateRepository } from '../build/database-tests/features/expense-templates/infrastructure/expense-template-repository.js';
@@ -880,6 +881,7 @@ const fixedTemplate = {
   description: { mode: 'fixed', value: '' },
   dateMode: 'today',
   favorite: true,
+  card: { mode: 'variable', value: null },
 };
 
 test('migração v7 para v8 preserva gastos anteriores e cria tabela de modelos', async (t) => {
@@ -1237,8 +1239,10 @@ test('compra integra gasto e fatura atômicos, reaproveita agrupamento e não mi
       ['2027-01-20', '2027-01-25', 60000, 2],
     ],
   );
-  assert.equal((await repo.listForCycle('2027-01-10')).totalCents, 50000);
-  assert.equal((await repo.listForCycle('2027-01-20')).totalCents, 30000);
+  assert.equal((await repo.listForCycle('2027-01-10')).totalCents, 0);
+  assert.equal((await repo.listForCycle('2027-01-20')).totalCents, 0);
+  assert.deepEqual((await repo.listForCycle('2027-01-20')).expenses, []);
+  assert.equal((await repo.list()).length, 3);
   assert.equal(await count(db, 'expenses'), 3);
   assert.equal(await count(db, 'credit_invoices'), 2);
   assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
@@ -1320,5 +1324,75 @@ test('crédito exige cartão e contas ativos e o banco rejeita vínculos inconsi
   await assert.rejects(
     db.runAsync("UPDATE expenses SET payment_method='credit' WHERE id=?", normal.id),
     /CHECK constraint failed/,
+  );
+});
+
+test('migração 12 preserva modelos existentes e acrescenta cartão variável', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db, MIGRATIONS.slice(0, 11));
+  const id = '00000000-0000-4000-8000-000000000550';
+  await db.runAsync(
+    `INSERT INTO expense_templates
+  (id,name,amount_mode,amount_cents,category_mode,category_id,payment_mode,payment_method,account_mode,account_id,description_mode,description,date_mode,favorite,position,created_at,updated_at)
+  VALUES (?,?,'fixed',2000,'fixed',?,'fixed','cash','fixed',NULL,'fixed','','today',1,4,'a','b')`,
+    id,
+    'Legado',
+    sampleExpense.categoryId,
+  );
+  await initializeDatabase(db);
+  const model = await new ExpenseTemplateRepository(new DatabaseSession(db)).get(id);
+  assert.deepEqual(model.card, { mode: 'variable', value: null });
+  assert.equal(model.position, 4);
+  assert.equal(model.favorite, true);
+  assert.equal(model.name, 'Legado');
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+});
+test('limite compartilhado por compras manuais e rápidas, edição, cancelamento e faturas pagas', async (t) => {
+  const { repo, db, session, purchase, card } = await creditFixture(t);
+  const limits = new CreditLimitRepository(session);
+  const models = new ExpenseTemplateRepository(session);
+  const model = await models.create({
+    ...fixedTemplate,
+    payment: { mode: 'fixed', value: 'credit' },
+    card: { mode: 'fixed', value: card.id },
+    amount: { mode: 'fixed', value: 50000 },
+  });
+  const first = await repo.create(purchase, '2027-02-20');
+  const quick = await repo.createFromTemplate(
+    model.id,
+    initialQuickDraft(model, '2027-02-20'),
+    '2027-02-20',
+  );
+  assert.equal(quick.cardId, card.id);
+  assert.equal((await limits.list())[0].availableCents, 0);
+  assert.equal((await limits.list(first.id))[0].availableCents, 50000);
+  await assert.rejects(
+    repo.createFromTemplate(model.id, initialQuickDraft(model, '2027-02-20'), '2027-02-20'),
+    /Limite insuficiente/,
+  );
+  await assert.rejects(
+    db.runAsync('UPDATE expenses SET amount_cents=? WHERE id=?', 50001, first.id),
+    /Limite insuficiente/,
+  );
+  await assert.rejects(
+    db.runAsync('UPDATE credit_cards SET limit_cents=? WHERE id=?', 99999, card.id),
+    /comprometido/,
+  );
+  assert.equal((await repo.listForCycle('2027-02-20')).totalCents, 0);
+  await repo.cancel(quick.id);
+  assert.equal((await limits.list())[0].usedCents, 50000);
+  await db.runAsync(
+    'UPDATE credit_invoices SET paid_on=? WHERE id=?',
+    '2027-01-25',
+    first.invoiceId,
+  );
+  assert.equal((await limits.list())[0].usedCents, 0);
+  assert.equal((await limits.list())[0].availableCents, 100000);
+  const normal = await repo.create(sampleExpense, '2027-02-20');
+  const cycle = await repo.listForCycle(normal.date);
+  assert.equal(cycle.totalCents, normal.amountCents);
+  assert.deepEqual(
+    cycle.expenses.map((e) => e.id),
+    [normal.id],
   );
 });

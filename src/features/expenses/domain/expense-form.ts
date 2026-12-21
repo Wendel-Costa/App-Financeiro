@@ -7,7 +7,7 @@ export type ExpenseDraft = {
   name: string;
   amount: string;
   categoryId: string | null;
-  paymentMethod: PaymentMethod;
+  paymentMethod: PaymentMethod | null;
   accountId: string | null;
   cardId?: string;
   description: string;
@@ -18,7 +18,7 @@ export function newExpenseDraft(today: string): ExpenseDraft {
     name: '',
     amount: '',
     categoryId: null,
-    paymentMethod: 'pix',
+    paymentMethod: null,
     accountId: null,
     description: '',
   };
@@ -36,6 +36,7 @@ export function formatExpenseAmount(value: string): string {
   }
 }
 export function expenseFromDraft(draft: ExpenseDraft, today: string): ExpenseInput {
+  if (!draft.paymentMethod) throw new Error('Selecione uma forma de pagamento.');
   if (!draft.categoryId) throw new Error('Selecione uma categoria.');
   const input = validateExpense(
     {

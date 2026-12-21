@@ -1,5 +1,5 @@
 import { readCard } from '../../credit-cards/infrastructure/credit-card-repository';
-import { assertAvailableCredit } from '../../credit-invoices/domain/credit-cycle';
+import { assertAvailableCredit } from '../../credit-cards/domain/credit-limit';
 import {
   assignInvoice,
   assertInvoiceUnpaid,
@@ -133,7 +133,6 @@ async function insertExpense(
   input: ExpenseInput,
   origin: 'manual' | 'template',
 ): Promise<Expense> {
-  if (origin === 'template') assertManualExpense(input);
   const { value, invoiceId } = await prepareExpense(db, input);
   const generated = await db.getFirstAsync<{ id: string }>(
     `SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)),2) || '-' || substr('89ab',(random() & 3)+1,1) || substr(hex(randomblob(2)),2) || '-' || hex(randomblob(6))) AS id`,
@@ -179,7 +178,7 @@ export class ExpenseRepository {
       const cycle = resolveFinancialCycle(date, await readRules(db));
       const expenses = (
         await db.getAllAsync<Row>(
-          `${SELECT} WHERE cancelled = 0 AND date >= ? AND date < ? ORDER BY e.date DESC, e.created_at DESC, e.id`,
+          `${SELECT} WHERE cancelled = 0 AND e.payment_method <> 'credit' AND date >= ? AND date < ? ORDER BY e.date DESC, e.created_at DESC, e.id`,
           cycle.start,
           cycle.endExclusive,
         )

@@ -16,6 +16,9 @@ import type { Account } from '../../accounts/domain/account';
 import { AccountRepository } from '../../accounts/infrastructure/account-repository';
 import type { Category } from '../../categories/domain/category';
 import { CategoryRepository } from '../../categories/infrastructure/category-repository';
+import type { CreditLimit } from '../../credit-cards/domain/credit-limit';
+import { CreditLimitRepository } from '../../credit-cards/infrastructure/credit-limit-repository';
+import { publishQuickNotice } from '../../expense-templates/presentation/quick-notice';
 import type { CreditCard } from '../../credit-cards/domain/credit-card';
 import { CreditCardRepository } from '../../credit-cards/infrastructure/credit-card-repository';
 import { CreditInvoiceRepository } from '../../credit-invoices/infrastructure/credit-invoice-repository';
@@ -41,6 +44,8 @@ export default function ExpenseEditorScreen() {
   const categoryRepo = useMemo(() => new CategoryRepository(session), [session]);
   const accountRepo = useMemo(() => new AccountRepository(session), [session]);
   const cardRepo = useMemo(() => new CreditCardRepository(session), [session]);
+  const limitRepo = useMemo(() => new CreditLimitRepository(session), [session]);
+  const [limits, setLimits] = useState<CreditLimit[]>([]);
   const invoiceRepo = useMemo(() => new CreditInvoiceRepository(session), [session]);
   const cycleRepo = useMemo(() => new CycleRuleRepository(session), [session]);
   const [data, setData] = useState<EditorData | null>(null);
@@ -66,11 +71,12 @@ export default function ExpenseEditorScreen() {
       setLoadError('');
       async function load() {
         try {
-          const [rules, cats, accts, cards] = await Promise.all([
+          const [rules, cats, accts, cards, limits] = await Promise.all([
             cycleRepo.list(),
             categoryRepo.list(true),
             accountRepo.list(true),
             cardRepo.list(true),
+            limitRepo.list(typeof id === 'string' ? id : null),
           ]);
           if (!rules.length)
             throw new Error('Configure o ciclo financeiro antes de registrar gastos.');
@@ -88,6 +94,7 @@ export default function ExpenseEditorScreen() {
             setCategories(cats);
             setAccounts(accts);
             setCards(cards);
+            setLimits(limits);
           }
         } catch (err) {
           if (active)
@@ -102,7 +109,17 @@ export default function ExpenseEditorScreen() {
       return () => {
         active = false;
       };
-    }, [repo, categoryRepo, accountRepo, cardRepo, invoiceRepo, cycleRepo, id, revision]),
+    }, [
+      repo,
+      categoryRepo,
+      accountRepo,
+      cardRepo,
+      invoiceRepo,
+      limitRepo,
+      cycleRepo,
+      id,
+      revision,
+    ]),
   );
 
   const dirty =
@@ -184,7 +201,8 @@ export default function ExpenseEditorScreen() {
         typeof id === 'string'
           ? await repo.edit(id, value, today)
           : await repo.create(value, today);
-      publishSavedExpenseDate(saved.date);
+      if (saved.paymentMethod !== 'credit') publishSavedExpenseDate(saved.date);
+      else if (id === undefined) publishQuickNotice(saved);
       setLeaving(true);
       disablePrevention();
       goBack();
@@ -217,6 +235,7 @@ export default function ExpenseEditorScreen() {
               categories={categories}
               accounts={accounts}
               cards={cards}
+              limits={limits}
               onCreateCategory={(name) => createNamed('category', name)}
               onCreateAccount={(name) => createNamed('account', name)}
               onPendingCategory={setPendingCategory}

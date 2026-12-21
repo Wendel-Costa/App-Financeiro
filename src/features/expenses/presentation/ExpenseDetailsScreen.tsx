@@ -225,18 +225,16 @@ export default function ExpenseDetailsScreen() {
                   router.push({ pathname: '/gasto-formulario', params: { id: data.expense.id } })
                 }
               />
-              {data.expense.paymentMethod !== 'credit' ? (
-                <CompactAction
-                  title="Criar modelo"
-                  disabled={busy}
-                  onPress={() =>
-                    router.push({
-                      pathname: '/gasto-modelo-formulario',
-                      params: { expenseId: data.expense.id },
-                    })
-                  }
-                />
-              ) : null}
+              <CompactAction
+                title="Criar modelo"
+                disabled={busy}
+                onPress={() =>
+                  router.push({
+                    pathname: '/gasto-modelo-formulario',
+                    params: { expenseId: data.expense.id },
+                  })
+                }
+              />
               <CompactAction
                 title="Excluir"
                 filled
