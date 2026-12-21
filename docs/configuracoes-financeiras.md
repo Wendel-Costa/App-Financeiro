@@ -16,7 +16,7 @@ O futuro motor de entradas deverá usar a regra vigente na data do evento, imped
 
 ## Automações
 
-A chave `financial_automations` da tabela `settings` guarda as preferências de pagamento automático de faturas, reserva de gastos fixos na virada do ciclo e registro automático de pagamentos de gastos fixos. Os padrões são, respectivamente, ligado, ligado e desligado. Preferências são independentes; salvar não realiza pagamentos nem gera registros. O motor de automações será implementado posteriormente.
+A chave `financial_automations` da tabela `settings` guarda as preferências de pagamento automático de faturas, reserva de gastos fixos na virada do ciclo e registro automático de pagamentos de gastos fixos. Os padrões são, respectivamente, ligado, ligado e desligado. No C20, o registro automático de faturas depende também da preferência do cartão. A próxima verificação inclui pendências vencidas de cartões e contas de pagamento ativos. O app não movimenta dinheiro no banco. Consulte [faturas](faturas.md).
 
 ## Migração
 
@@ -28,4 +28,4 @@ A barra inferior possui altura de conteúdo de 64 unidades lógicas mais a marge
 
 ## Validação
 
-Os testes unitários verificam valores, vigências e padrões; testes de interface verificam a configuração de ciclo e sua validação; testes com SQLite real verificam a migração, preservação, reabertura e validação de registros. A associação de salário à conta, saldo inicial, histórico de entradas e execução de automações permanecem no planejamento dos próximos commits.
+Os testes unitários verificam valores, vigências e padrões; testes de interface verificam a configuração de ciclo e sua validação; testes com SQLite real verificam a migração, preservação, reabertura e validação de registros. O C12 implementou entradas, saldo inicial e salário automático. A centralização das automações está prevista para o C31.

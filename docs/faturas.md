@@ -1,4 +1,4 @@
-# Ciclos de crédito e faturas — C18 e C19
+# Ciclos de crédito e faturas — C18 a C20
 
 ## Regra de calendário
 
@@ -14,19 +14,31 @@ Se a configuração inclusiva estiver desligada, a compra de 20/01 vai para a fa
 
 ## Persistência e integridade
 
-O gasto é registrado apenas uma vez em `expenses` e recebe a referência de uma fatura de `credit_invoices`. A conta vinculada ao cartão é preservada como referência histórica, não como pagamento realizado. Desde C19, a compra no crédito aparece na aba Crédito e não entra na lista ou total de Gastos. Isso evita contar a compra e futuramente o pagamento da fatura como duas saídas.
+O gasto é registrado apenas uma vez em `expenses` e recebe a referência de uma fatura de `credit_invoices`. A conta vinculada ao cartão é preservada como referência histórica, não como pagamento realizado. Desde C19, a compra no crédito aparece na aba Crédito e não entra na lista ou total de Gastos. Isso evita contar a compra e o pagamento da fatura como duas saídas.
 
 - Uma mesma combinação de cartão e calendário reaproveita a fatura persistida.
 - O total da fatura é calculado somando exclusivamente compras ativas vinculadas. Cancelamento lógico não deleta o gasto, mas retira seu valor do total. Troca de forma de pagamento, cartão ou data atualiza a associação na mesma transação.
 - A fatura armazena suas datas, sem recálculo retroativo. Por enquanto o calendário do cartão (fechamento, vencimento e inclusão do dia) só pode ser alterado sem compras pendentes; faturas quitadas permanecem imutáveis.
 - A proteção transacional e os gatilhos SQLite impedem extrapolar o limite em compras manuais e rápidas, inclusive edição e concorrência; o valor utilizado soma todos os gastos não cancelados de faturas ainda não pagas, independentemente do mês. A edição de limite também não permite reduzi-lo abaixo desse valor.
 - Não se cria nenhuma fatura sem compra, salvo snapshots históricos vazios mantidos para referências canceladas. Faturas vazias não são listadas.
-- Estados derivados da data: aberta durante o intervalo de compras, aguardando pagamento após o fechamento, vencida a partir do dia seguinte ao vencimento. Paga exige uma data de pagamento persistida (a gravação de pagamentos será implementada no C20). Nenhuma fatura passa a paga apenas pela passagem do tempo.
+- Estados derivados da data: aberta durante o intervalo de compras, aguardando pagamento após o fechamento, vencida a partir do dia seguinte ao vencimento. Paga exige uma data de pagamento persistida. Nenhuma fatura passa a paga apenas pela passagem do tempo.
 - Fatura paga não aceita novas compras em seu período ou edição/exclusão de compras associadas sem reconciliação explícita.
 
 ## Escopo
 
-O cadastro manual já permite escolher crédito e um cartão ativo, visualizar fechamento e vencimento, conferir o limite e expandir a fatura em Crédito. Os modelos de gastos rápidos também podem lançar crédito, e o limite utilizado e disponível estão visíveis por cartão. Não existe pagamento automático ou manual nesta versão; parcelamento e visão consolidada serão tratados conforme dependências.
+O cadastro manual já permite escolher crédito e um cartão ativo, visualizar fechamento e vencimento, conferir o limite e expandir a fatura em Crédito. Os modelos de gastos rápidos também podem lançar crédito, e o limite utilizado e disponível estão visíveis por cartão. A quitação integral está disponível na própria fatura. A visão consolidada fica para o C21.
+
+## Pagamento manual e automático
+
+Em Crédito, expanda a fatura e toque em **Registrar pagamento**. O formulário usa a data atual e sugere a conta de pagamento do cartão. É possível trocar ambas antes de salvar. O registro pode ser antecipado ou atrasado. A data não pode ser futura nem anterior à última compra ativa. O valor é o total integral da fatura. Uma fatura aberta quitada fica protegida contra novas compras no mesmo período até desfazer a quitação.
+
+O registro é exclusivamente local. Nenhuma transferência ou consulta bancária é feita. A preferência geral de pagamento automático vem ligada e a de cada novo cartão permanece desligada por padrão. Ative ambas para registrar automaticamente faturas de cartões ativos, usando a conta de pagamento ativa. A verificação ocorre na inicialização, ao retornar ao primeiro plano, ao abrir Crédito e periodicamente enquanto o app está ativo. A automação considera também pendências já vencidas quando habilitada. Sempre usa o vencimento da respectiva fatura, ainda que o aplicativo só reabra meses depois.
+
+O app libera o limite das compras quitadas e registra uma saída separada na data efetiva. Por exemplo, com ciclo iniciado dia 20, uma quitação antecipada em 18/01 fica no ciclo iniciado em 20/12. Corrigi-la para 22/01 transfere a saída integral para o ciclo iniciado em 20/01. As compras continuam fora da aba Gastos. O pagamento também fica fora desse histórico, pois tem uma consulta de caixa própria.
+
+Em **Corrigir**, altere a data ou a conta. Em **Desfazer**, confirme o retorno da fatura ao estado pendente. A automação não registra novamente uma fatura desfeita. Para quitá-la outra vez, use o registro manual. Se o limite já tiver sido reutilizado, desfazer pode revelar um excesso. Nesse caso o disponível fica em zero e novas compras ficam bloqueadas. **Histórico** mostra a sequência de registros por fatura, incluindo correções e reversões.
+
+O aviso de déficit na aba Crédito usa o caixa consolidado estimado até hoje a partir do saldo inicial, das entradas, das despesas comuns e dos pagamentos vigentes desde o início do controle. Ele não representa saldo bancário por conta. Sem saldo inicial, o caixa fica indisponível e a quitação é preservada. A consolidação com os demais módulos virá no C29.
 
 ## Teste manual
 
@@ -36,3 +48,6 @@ O cadastro manual já permite escolher crédito e um cartão ativo, visualizar f
 4. Edite uma data/valor, mude de cartão ou forma de pagamento, ou cancele uma compra. Verifique a associação e o total após voltar à aba Crédito.
 5. Tente ultrapassar o limite ou mudar o calendário com compras pendentes; confira a mensagem de bloqueio. Navegar entre ciclos financeiros não libera limite.
 6. Em Gastos rápidos, confira que novos modelos começam sem estrela selecionada, e que tocar no nome/valor do cartão mostra e recolhe as setas de ordenação.
+
+7. Registre uma quitação manual, corrija a data e a conta, depois desfaça. Confira o histórico, o limite, a ausência de duplicatas em Gastos e a persistência após reabrir.
+8. Com as duas preferências ligadas, abra uma fatura de teste vencida. Confirme o registro único na data de vencimento. Desfaça e reabra o aplicativo. A fatura deve continuar pendente.

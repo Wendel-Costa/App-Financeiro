@@ -1,4 +1,4 @@
-# Gastos — C15 a C19
+# Gastos — C15 a C20
 
 A aba Gastos consulta o total e os registros do ciclo selecionado. A lista é virtualizada e permite navegar entre ciclos anteriores e o atual.
 
@@ -16,7 +16,7 @@ A aba Gastos consulta o total e os registros do ciclo selecionado. A lista é vi
 
 A busca considera nome, descrição, categoria, conta e forma de pagamento, sem distinguir acentos ou maiúsculas. Filtros combináveis: categoria, conta (incluindo sem conta), pagamento; ordenação por data e valor. Categorias/contas arquivadas podem ser usadas para pesquisar o histórico. Todos os filtros se restringem ao ciclo exibido. O total do ciclo continua integral; o contador mostra a quantidade encontrada. Limpar filtros restaura a consulta padrão.
 
-O C15 não alterou o esquema. O C16 acrescenta a migração 8 para [gastos rápidos](gastos-rapidos.md), sem nova dependência. O C18 acrescenta a migração 11 e o vínculo de crédito a faturas. Gastos fixos e investimentos continuam reservados às próximas etapas. Desde C19, compras no crédito aparecem exclusivamente nas faturas da aba Crédito, sem entrar na lista, total ou filtros por forma de pagamento de Gastos. Os registros anteriores continuam no banco. O pagamento da fatura não é registrado nesta etapa. Pagamentos de faturas serão reconhecidos separadamente no C20.
+O C15 não alterou o esquema. O C16 acrescenta a migração 8 para [gastos rápidos](gastos-rapidos.md), sem nova dependência. O C18 acrescenta a migração 11 e o vínculo de crédito a faturas. Gastos fixos e investimentos continuam reservados às próximas etapas. Desde C19, compras no crédito aparecem exclusivamente nas faturas da aba Crédito, sem entrar na lista, total ou filtros por forma de pagamento de Gastos. Os registros anteriores continuam no banco. O pagamento integral é registrado separadamente em Crédito e gera uma única saída de caixa na data efetiva.
 
 ## Validação no celular
 

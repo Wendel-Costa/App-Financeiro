@@ -6,6 +6,7 @@ import { AppButton } from '../../shared/components/AppButton';
 import { AppText } from '../../shared/components/AppText';
 import { colors, dimensions, spacing } from '../../theme';
 import { todayLocal } from '../dates/dates';
+import { InvoicePaymentRepository } from '../../features/credit-invoices/infrastructure/invoice-payment-repository';
 import { IncomeRepository } from '../../features/income/infrastructure/income-repository';
 import { DATABASE_NAME, DatabaseSession, initializeDatabase } from './database';
 
@@ -56,17 +57,18 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (state.status !== 'ready') return;
     const repo = new IncomeRepository(state.session);
+    const payments = new InvoicePaymentRepository(state.session);
     let running = false;
     const reconcile = () => {
       if (running) return;
       running = true;
       // The entries screen also reconciles and displays failures. Retry on resume.
-      void repo
-        .reconcileSalary(todayLocal())
-        .catch(() => undefined)
-        .finally(() => {
+      const today = todayLocal();
+      void Promise.allSettled([repo.reconcileSalary(today), payments.reconcile(today)]).finally(
+        () => {
           running = false;
-        });
+        },
+      );
     };
     reconcile();
     const subscription = AppState.addEventListener('change', (next) => {

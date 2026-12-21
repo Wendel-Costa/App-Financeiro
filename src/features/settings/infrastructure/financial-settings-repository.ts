@@ -44,7 +44,7 @@ export async function readSalaryRules(db: DatabaseReader): Promise<readonly Sala
   return rules;
 }
 
-async function readAutomations(db: DatabaseReader): Promise<AutomationPreferences> {
+export async function readAutomations(db: DatabaseReader): Promise<AutomationPreferences> {
   const row = await db.getFirstAsync<{ value: string }>(
     'SELECT value FROM settings WHERE key = ?',
     AUTOMATIONS_KEY,

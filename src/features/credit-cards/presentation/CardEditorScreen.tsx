@@ -237,7 +237,7 @@ export default function CardEditorScreen() {
                 <View style={styles.grow}>
                   <AppText>Pagamento automático</AppText>
                   <AppText variant="caption" tone="secondary">
-                    Disponível na etapa de faturas.
+                    Inclui faturas vencidas. Sem débito bancário.
                   </AppText>
                 </View>
                 <Switch

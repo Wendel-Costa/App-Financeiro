@@ -9,6 +9,8 @@ import {
   INVOICE_STATUS_LABELS,
   type InvoiceSummary,
 } from '../../credit-invoices/domain/credit-cycle';
+import { InvoicePaymentPanel } from '../../credit-invoices/presentation/InvoicePaymentPanel';
+import { InvoicePaymentRepository } from '../../credit-invoices/infrastructure/invoice-payment-repository';
 import { CreditInvoiceRepository } from '../../credit-invoices/infrastructure/credit-invoice-repository';
 import { formatBRL } from '../../../core/money/money';
 import { AppCard, AppText, ScreenContainer } from '../../../shared/components';
@@ -28,6 +30,8 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
   const limitRepo = useMemo(() => new CreditLimitRepository(session), [session]);
   const [limits, setLimits] = useState<CreditLimit[]>([]);
   const invoiceRepo = useMemo(() => new CreditInvoiceRepository(session), [session]);
+  const paymentRepo = useMemo(() => new InvoicePaymentRepository(session), [session]);
+  const [cash, setCash] = useState<number | null>(null);
   const accountRepo = useMemo(() => new AccountRepository(session), [session]);
   const [cards, setCards] = useState<CreditCard[]>([]);
   const [invoices, setInvoices] = useState<InvoiceSummary[]>([]);
@@ -45,18 +49,36 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
       let active = true;
       setLoading(true);
       setError('');
-      Promise.all([
-        repo.list(true),
-        accountRepo.list(true),
-        inTab ? invoiceRepo.list() : Promise.resolve([]),
-        inTab ? limitRepo.list() : Promise.resolve([]),
-      ])
-        .then(([cards, accounts, invoices, limits]) => {
+      const reload = () => {
+        if (active) setRetry((n) => n + 1);
+      };
+      const unsubscribe = inTab ? paymentRepo.subscribe(reload) : undefined;
+      async function load() {
+        if (inTab) {
+          try {
+            await paymentRepo.reconcile(todayLocal());
+          } catch {
+            if (active) setError('Falha ao verificar pagamentos automáticos. Confira as faturas.');
+          }
+        }
+        return Promise.all([
+          repo.list(true),
+          accountRepo.list(true),
+          inTab ? invoiceRepo.list() : Promise.resolve([]),
+          inTab ? limitRepo.list() : Promise.resolve([]),
+          inTab
+            ? paymentRepo.cashAfterPayments(todayLocal()).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+      }
+      void load()
+        .then(([cards, accounts, invoices, limits, cash]) => {
           if (active) {
             setCards(cards);
             setAccounts(accounts);
             setInvoices(invoices);
             setLimits(limits);
+            setCash(cash);
           }
         })
         .catch((err: unknown) => {
@@ -71,8 +93,9 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
         });
       return () => {
         active = false;
+        unsubscribe?.();
       };
-    }, [repo, accountRepo, invoiceRepo, limitRepo, inTab, retry]),
+    }, [repo, accountRepo, invoiceRepo, limitRepo, paymentRepo, inTab, retry]),
   );
   async function change(card: CreditCard) {
     if (lock.current) return;
@@ -150,6 +173,11 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
             >
               <View style={[styles.fill, { width: `${progress}%` }]} />
             </View>
+            {limit.usedCents > limit.limitCents ? (
+              <AppText tone="error">
+                Acima do limite em {formatBRL(limit.usedCents - limit.limitCents)}
+              </AppText>
+            ) : null}
             <View style={styles.row}>
               <View style={styles.grow}>
                 <AppText variant="caption" tone="secondary">
@@ -195,7 +223,8 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
     );
   }
   function invoiceRow(invoice: InvoiceSummary) {
-    const name = cards.find((card) => card.id === invoice.cardId)?.name ?? 'Cartão indisponível';
+    const card = cards.find((item) => item.id === invoice.cardId);
+    const name = card?.name ?? 'Cartão indisponível';
     const status = invoiceStatus(invoice, todayLocal());
     return (
       <AppCard key={invoice.id} style={styles.card}>
@@ -229,6 +258,12 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
             <AppText variant="caption" tone="secondary">
               Fechamento: {formatDateBR(invoice.closingDate)}
             </AppText>
+            <InvoicePaymentPanel
+              invoice={invoice}
+              accounts={accounts}
+              defaultAccountId={card?.paymentAccountId}
+              repo={paymentRepo}
+            />
             {invoice.purchases.map((purchase) => (
               <Pressable
                 key={purchase.id}
@@ -290,6 +325,16 @@ export default function CardsScreen({ inTab = false }: { inTab?: boolean }) {
           {inTab && cards.length ? (
             <>
               <AppText variant="heading">Faturas</AppText>
+              {invoices.some((item) => item.paidOn !== null) && cash !== null && cash < 0 ? (
+                <AppText tone="error" accessibilityLiveRegion="polite">
+                  Déficit estimado em caixa: {formatBRL(-cash)}
+                </AppText>
+              ) : null}
+              {invoices.some((item) => item.paidOn !== null) && cash === null ? (
+                <AppText variant="caption" tone="secondary">
+                  Saldo em caixa indisponível.
+                </AppText>
+              ) : null}
               {invoices.length ? (
                 invoices.map(invoiceRow)
               ) : (

@@ -374,6 +374,11 @@ export default function SettingsScreen() {
               onChange={(v) => setAutomations((old) => ({ ...old, autoPayInvoices: v }))}
               disabled={busy}
             />
+            {automations.autoPayInvoices && !snapshot.automations.autoPayInvoices ? (
+              <AppText variant="caption" tone="secondary">
+                Inclui faturas vencidas dos cartões com automação ativa.
+              </AppText>
+            ) : null}
             <Toggle
               label="Considerar gastos fixos na virada do ciclo"
               value={automations.reserveFixedExpenses}

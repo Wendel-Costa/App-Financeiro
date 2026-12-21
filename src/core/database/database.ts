@@ -334,6 +334,56 @@ export const MIGRATIONS: readonly Migration[] = [
         END`,
     ],
   },
+  {
+    version: 13,
+    name: 'invoice_payment_history',
+    statements: [
+      `CREATE TABLE invoice_payments (
+        id INTEGER PRIMARY KEY,
+        invoice_id TEXT NOT NULL REFERENCES credit_invoices(id),
+        action TEXT NOT NULL CHECK(action IN ('manual','automatic','correction','undo')),
+        account_id TEXT NOT NULL REFERENCES accounts(id),
+        amount_cents INTEGER NOT NULL CHECK(typeof(amount_cents)='integer' AND amount_cents BETWEEN 1 AND 9007199254740991),
+        effective_on TEXT NOT NULL CHECK(length(effective_on)=10),
+        cycle_start TEXT NOT NULL CHECK(length(cycle_start)=10 AND cycle_start<=effective_on),
+        recorded_at TEXT NOT NULL
+      )`,
+      'CREATE INDEX invoice_payments_history ON invoice_payments(invoice_id,id DESC)',
+      `CREATE VIEW active_invoice_payments AS
+        SELECT p.* FROM invoice_payments p
+        WHERE p.action<>'undo' AND p.id=(SELECT MAX(h.id) FROM invoice_payments h WHERE h.invoice_id=p.invoice_id)`,
+      `CREATE TRIGGER invoice_payment_guard BEFORE INSERT ON invoice_payments BEGIN
+        SELECT RAISE(ABORT,'Estado de pagamento inválido') WHERE NOT EXISTS (
+          SELECT 1 FROM credit_invoices i WHERE i.id=NEW.invoice_id
+            AND ((i.paid_on IS NULL AND NEW.action IN ('manual','automatic')) OR
+              (i.paid_on IS NOT NULL AND NEW.action IN ('correction','undo') AND
+              EXISTS(SELECT 1 FROM active_invoice_payments a WHERE a.invoice_id=i.id)))
+        );
+        SELECT RAISE(ABORT,'Automação já processada') WHERE NEW.action='automatic'
+          AND EXISTS(SELECT 1 FROM invoice_payments p WHERE p.invoice_id=NEW.invoice_id);
+        SELECT RAISE(ABORT,'Total da fatura alterado') WHERE NEW.amount_cents<>(
+          SELECT COALESCE(SUM(amount_cents),0) FROM expenses WHERE invoice_id=NEW.invoice_id AND cancelled=0
+        );
+      END`,
+      `CREATE TRIGGER invoice_payment_apply AFTER INSERT ON invoice_payments BEGIN
+        UPDATE credit_invoices SET paid_on=CASE WHEN NEW.action='undo' THEN NULL ELSE NEW.effective_on END
+          WHERE id=NEW.invoice_id;
+      END`,
+      `CREATE TRIGGER invoice_payment_date_guard BEFORE UPDATE OF paid_on ON credit_invoices
+        WHEN NEW.paid_on IS NOT (SELECT effective_on FROM active_invoice_payments WHERE invoice_id=OLD.id)
+        BEGIN SELECT RAISE(ABORT,'Pagamento inconsistente'); END`,
+      `CREATE TRIGGER payment_no_edit BEFORE UPDATE ON invoice_payments
+        BEGIN SELECT RAISE(ABORT,'Histórico imutável'); END`,
+      `CREATE TRIGGER payment_no_delete BEFORE DELETE ON invoice_payments
+        BEGIN SELECT RAISE(ABORT,'Histórico imutável'); END`,
+      `CREATE TRIGGER paid_purchase_no_edit BEFORE UPDATE ON expenses
+        WHEN EXISTS(SELECT 1 FROM credit_invoices WHERE id=OLD.invoice_id AND paid_on IS NOT NULL)
+        BEGIN SELECT RAISE(ABORT,'Fatura paga'); END`,
+      `CREATE TRIGGER paid_purchase_no_delete BEFORE DELETE ON expenses
+        WHEN EXISTS(SELECT 1 FROM credit_invoices WHERE id=OLD.invoice_id AND paid_on IS NOT NULL)
+        BEGIN SELECT RAISE(ABORT,'Fatura paga'); END`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

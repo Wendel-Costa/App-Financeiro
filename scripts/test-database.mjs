@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
+import { InvoicePaymentRepository } from '../build/database-tests/features/credit-invoices/infrastructure/invoice-payment-repository.js';
 import { CreditLimitRepository } from '../build/database-tests/features/credit-cards/infrastructure/credit-limit-repository.js';
 import { CreditInvoiceRepository } from '../build/database-tests/features/credit-invoices/infrastructure/credit-invoice-repository.js';
 import { CreditCardRepository } from '../build/database-tests/features/credit-cards/infrastructure/credit-card-repository.js';
@@ -1283,7 +1284,7 @@ test('edição, troca de forma, cancelamento e calendário preservam vínculos e
 });
 
 test('cartões isolados, compras simultâneas e faturas pagas não modificáveis', async (t) => {
-  const { repo, db, purchase, card, cards, invoices } = await creditFixture(t);
+  const { repo, session, db, purchase, card, cards, invoices } = await creditFixture(t);
   const results = await Promise.allSettled([
     repo.create({ ...purchase, amountCents: 60000 }, '2027-02-20'),
     repo.create({ ...purchase, amountCents: 60000 }, '2027-02-20'),
@@ -1293,11 +1294,19 @@ test('cartões isolados, compras simultâneas e faturas pagas não modificáveis
   const other = await cards.create({ ...card, name: 'Outro' });
   await repo.create({ ...purchase, cardId: other.id, amountCents: 100000 }, '2027-02-20');
   assert.equal((await invoices.list(other.id))[0].totalCents, 100000);
-  // Simula uma fatura já paga para testar a proteção histórica. Pagamento real será C20.
-  await db.runAsync(
-    'UPDATE credit_invoices SET paid_on=? WHERE id=?',
-    '2027-01-25',
-    saved.invoiceId,
+  await assert.rejects(
+    db.runAsync('UPDATE credit_invoices SET paid_on=? WHERE id=?', '2027-01-25', saved.invoiceId),
+    /inconsistente/,
+  );
+  await new InvoicePaymentRepository(session).pay(
+    {
+      invoiceId: saved.invoiceId,
+      accountId: card.paymentAccountId,
+      effectiveOn: '2027-01-25',
+      expectedCents: saved.amountCents,
+      previousId: null,
+    },
+    '2027-02-20',
   );
   await assert.rejects(
     repo.edit(saved.id, { ...purchase, amountCents: 1 }, '2027-02-20'),
@@ -1381,10 +1390,15 @@ test('limite compartilhado por compras manuais e rápidas, edição, cancelament
   assert.equal((await repo.listForCycle('2027-02-20')).totalCents, 0);
   await repo.cancel(quick.id);
   assert.equal((await limits.list())[0].usedCents, 50000);
-  await db.runAsync(
-    'UPDATE credit_invoices SET paid_on=? WHERE id=?',
-    '2027-01-25',
-    first.invoiceId,
+  await new InvoicePaymentRepository(session).pay(
+    {
+      invoiceId: first.invoiceId,
+      accountId: card.paymentAccountId,
+      effectiveOn: '2027-01-25',
+      expectedCents: first.amountCents,
+      previousId: null,
+    },
+    '2027-02-20',
   );
   assert.equal((await limits.list())[0].usedCents, 0);
   assert.equal((await limits.list())[0].availableCents, 100000);
@@ -1394,5 +1408,214 @@ test('limite compartilhado por compras manuais e rápidas, edição, cancelament
   assert.deepEqual(
     cycle.expenses.map((e) => e.id),
     [normal.id],
+  );
+});
+
+async function paymentFixture(t, autoPay = true) {
+  const f = await creditFixture(t);
+  if (autoPay) await f.cards.edit(f.card.id, { ...f.card, autoPay: true });
+  const purchase = await f.repo.create(f.purchase, '2027-01-12');
+  const payments = new InvoicePaymentRepository(f.session);
+  const limits = new CreditLimitRepository(f.session);
+  const input = {
+    invoiceId: purchase.invoiceId,
+    accountId: f.account.id,
+    effectiveOn: '2027-01-18',
+    expectedCents: 50000,
+    previousId: null,
+  };
+  return { ...f, first: purchase, payments, limits, input };
+}
+test('migração 13 preserva compras e faturas do C19 sem criar pagamentos', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db, MIGRATIONS.slice(0, 12));
+  const session = new DatabaseSession(db);
+  await new CycleRuleRepository(session).initialize(20);
+  const account = await new AccountRepository(session).create('Conta antiga');
+  const card = await new CreditCardRepository(session).create({
+    name: 'Cartão antigo',
+    accountId: account.id,
+    paymentAccountId: account.id,
+    limitCents: 50000,
+    closingDay: 20,
+    dueDay: 25,
+    closingInclusive: true,
+    autoPay: false,
+    color: null,
+  });
+  const repo = new ExpenseRepository(session);
+  const expense = await repo.create(
+    {
+      ...sampleExpense,
+      date: '2027-01-10',
+      paymentMethod: 'credit',
+      cardId: card.id,
+      amountCents: 40000,
+    },
+    '2027-01-21',
+  );
+  await initializeDatabase(db);
+  await initializeDatabase(db);
+  assert.deepEqual(await repo.get(expense.id), expense);
+  assert.equal(await count(db, 'invoice_payments'), 0);
+  assert.equal((await new CreditInvoiceRepository(session).get(expense.invoiceId)).paidOn, null);
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+});
+test('pagamento antecipado, correção de conta e ciclo, desfazer e novo registro sem duplicar gastos', async (t) => {
+  const { session, accounts, payments, limits, repo, invoices, db, first, input } =
+    await paymentFixture(t);
+  const income = new IncomeRepository(session);
+  const other = await accounts.create('Outra conta');
+  const today = '2027-02-05';
+  assert.equal(await payments.cashAfterPayments(today), null);
+  await income.saveOpening({ startDate: '2027-01-01', amountCents: 40000 }, today);
+  const paid = await payments.pay(input, today);
+  assert.equal(paid.cycleStart, '2026-12-20');
+  assert.equal((await invoices.get(first.invoiceId)).paidOn, '2027-01-18');
+  assert.equal((await limits.list())[0].availableCents, 100000);
+  assert.equal((await payments.listForCycle('2027-01-19')).totalCents, 50000);
+  assert.equal((await payments.listForCycle('2027-01-20')).totalCents, 0);
+  assert.equal((await repo.listForCycle('2027-01-18')).totalCents, 0);
+  assert.equal(await payments.cashAfterPayments(today), -10000);
+  assert.equal(await payments.reconcile(today), 0);
+  await assert.rejects(repo.cancel(first.id), /pagas/);
+  await assert.rejects(
+    db.runAsync('UPDATE expenses SET cancelled=1 WHERE id=?', first.id),
+    /Fatura paga/,
+  );
+  const changed = await payments.correct(
+    { ...input, accountId: other.id, previousId: paid.id, effectiveOn: '2027-01-22' },
+    today,
+  );
+  assert.equal(changed.cycleStart, '2027-01-20');
+  assert.equal((await payments.listForCycle('2027-01-19')).totalCents, 0);
+  const active = await payments.listForCycle('2027-01-22');
+  assert.equal(active.totalCents, 50000);
+  assert.equal(active.payments[0].accountId, other.id);
+  assert.equal(await payments.cashAfterPayments(today), -10000);
+  await assert.rejects(payments.undo(input.invoiceId, paid.id), /alterada/);
+  const undo = await payments.undo(input.invoiceId, changed.id);
+  assert.equal((await invoices.get(input.invoiceId)).paidOn, null);
+  assert.equal(await payments.reconcile(today), 0);
+  assert.equal((await limits.list())[0].usedCents, 50000);
+  assert.equal(await payments.cashAfterPayments(today), 40000);
+  assert.equal((await payments.listForCycle('2027-01-22')).totalCents, 0);
+  await payments.pay({ ...input, previousId: undo.id }, today);
+  assert.equal(await count(db, 'expenses'), 1);
+  assert.equal(await count(db, 'active_invoice_payments'), 1);
+  assert.deepEqual(
+    (await payments.history(input.invoiceId)).map((e) => e.action),
+    ['manual', 'undo', 'correction', 'manual'],
+  );
+  await assert.rejects(db.runAsync('DELETE FROM invoice_payments'), /imutável/);
+  await assert.rejects(db.runAsync('UPDATE credit_invoices SET paid_on=NULL'), /inconsistente/);
+});
+
+test('automação recupera vencimentos após meses sem acesso, usa datas corretas e respeita desfazer', async (t) => {
+  const { payments, repo, purchase, input, limits, db } = await paymentFixture(t);
+  const second = await repo.create(
+    { ...purchase, date: '2027-02-11', amountCents: 12000 },
+    '2027-02-15',
+  );
+  assert.equal(await payments.reconcile('2027-01-24'), 0);
+  const updates = [];
+  const unsubscribe = payments.subscribe(() => updates.push(true));
+  assert.equal(await payments.reconcile('2027-04-01'), 2);
+  assert.equal((await limits.list())[0].usedCents, 0);
+  const [a] = await payments.history(input.invoiceId);
+  const [b] = await payments.history(second.invoiceId);
+  assert.equal(a.action, 'automatic');
+  assert.equal(a.effectiveOn, '2027-01-25');
+  assert.equal(b.effectiveOn, '2027-02-25');
+  assert.equal(a.accountId, input.accountId);
+  assert.equal((await payments.listForCycle('2027-02-19')).totalCents, 50000);
+  assert.equal((await payments.listForCycle('2027-02-20')).totalCents, 12000);
+  for (let i = 0; i < 10; i++) assert.equal(await payments.reconcile('2027-04-01'), 0);
+  assert.equal(updates.length, 1);
+  unsubscribe();
+  await payments.undo(input.invoiceId, a.id);
+  assert.equal(await payments.reconcile('2027-04-02'), 0);
+  assert.equal((await limits.list())[0].usedCents, 50000);
+  assert.equal(await count(db, 'active_invoice_payments'), 1);
+  assert.equal(updates.length, 1);
+});
+test('chaves global e individual, conta arquivada e cartão arquivado impedem quitação automática', async (t) => {
+  const { payments, session, accounts, account, cards, card, input } = await paymentFixture(
+    t,
+    false,
+  );
+  const settings = new FinancialSettingsRepository(session);
+  const prefs = (await settings.load()).automations;
+  const due = '2027-01-25';
+  assert.equal(await payments.reconcile(due), 0);
+  await settings.saveAutomations({ ...prefs, autoPayInvoices: false });
+  await cards.edit(card.id, { ...card, autoPay: true });
+  assert.equal(await payments.reconcile(due), 0);
+  await settings.saveAutomations({ ...prefs, autoPayInvoices: true });
+  await cards.setArchived(card.id, true);
+  assert.equal(await payments.reconcile(due), 0);
+  await cards.setArchived(card.id, false);
+  await accounts.setArchived(account.id, true);
+  assert.equal(await payments.reconcile(due), 0);
+  await assert.rejects(payments.pay(input, due), /ativa/);
+  await accounts.setArchived(account.id, false);
+  assert.equal(await payments.reconcile(due), 1);
+  const [auto] = await payments.history(input.invoiceId);
+  const correction = await payments.correct(
+    { ...input, previousId: auto.id, effectiveOn: '2027-01-24' },
+    due,
+  );
+  assert.equal(correction.action, 'correction');
+  assert.equal(await payments.reconcile(due), 0);
+});
+test('pagamentos concorrentes, inclusive automação, geram uma única saída', async (t) => {
+  const { payments, input, db } = await paymentFixture(t);
+  const today = '2027-01-25';
+  const results = await Promise.allSettled([
+    payments.pay(input, today),
+    payments.reconcile(today),
+    payments.pay(input, today),
+  ]);
+  assert.equal(results.filter((r) => r.status === 'rejected').length, 1);
+  assert.equal(await count(db, 'invoice_payments'), 1);
+  assert.equal(await count(db, 'active_invoice_payments'), 1);
+  assert.equal((await payments.listForCycle(input.effectiveOn)).totalCents, 50000);
+});
+test('rollback mantém fatura pendente e limite intacto se falhar a gravação', async (t) => {
+  const { payments, input, db, limits, invoices } = await paymentFixture(t);
+  await db.execAsync(
+    "CREATE TRIGGER fail_payment BEFORE UPDATE OF paid_on ON credit_invoices BEGIN SELECT RAISE(ABORT,'Falha simulada'); END",
+  );
+  await assert.rejects(payments.pay(input, '2027-01-25'), /Falha simulada/);
+  assert.equal(await count(db, 'invoice_payments'), 0);
+  assert.equal((await invoices.get(input.invoiceId)).paidOn, null);
+  assert.equal((await limits.list())[0].usedCents, 50000);
+});
+test('não aceita data futura, anterior à compra, total desatualizado ou fatura vazia', async (t) => {
+  const { payments, input, repo, first, db } = await paymentFixture(t);
+  const today = '2027-01-25';
+  await assert.rejects(payments.pay({ ...input, effectiveOn: '2027-01-26' }, today), /futura/);
+  await assert.rejects(
+    payments.pay({ ...input, effectiveOn: '2027-01-09' }, today),
+    /última compra/,
+  );
+  await assert.rejects(payments.pay({ ...input, expectedCents: 49999 }, today), /valor/);
+  await repo.cancel(first.id);
+  await assert.rejects(payments.pay(input, today), /compras ativas/);
+  assert.equal(await payments.reconcile(today), 0);
+  assert.equal(await count(db, 'invoice_payments'), 0);
+});
+test('desfazer após reutilizar limite expõe excesso e bloqueia novas compras', async (t) => {
+  const { payments, input, repo, purchase, limits } = await paymentFixture(t);
+  const today = '2027-02-19';
+  const paid = await payments.pay(input, today);
+  await repo.create({ ...purchase, date: today, amountCents: 80000 }, today);
+  await payments.undo(input.invoiceId, paid.id);
+  const [limit] = await limits.list();
+  assert.equal(limit.usedCents, 130000);
+  assert.equal(limit.availableCents, 0);
+  await assert.rejects(
+    repo.create({ ...purchase, date: today, amountCents: 1 }, today),
+    /Limite insuficiente/,
   );
 });

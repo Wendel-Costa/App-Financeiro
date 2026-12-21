@@ -110,3 +110,9 @@ A migração 11 cria `credit_invoices` com cartão, intervalo civil de compras, 
 ## C19 — limites e modelos no crédito
 
 A migração 12 recria a tabela de modelos com referência opcional de cartão e modos fixo, variável e sugerido. Preserva IDs, nomes, valores, favoritos, ordem e referências anteriores. Acrescenta gatilhos SQLite para bloquear compras acima do limite comprometido e a redução indevida do limite do cartão. O limite utilizado considera as compras ativas de todas as faturas não pagas; a edição desconta o compromisso do próprio lançamento. A consulta de Gastos por ciclo exclui compras no crédito, sem apagar nenhuma linha. O registro de pagamento é responsabilidade do C20.
+
+## C20 — pagamentos de faturas
+
+A migração 13 cria `invoice_payments`, com eventos imutáveis de registro manual ou automático, correção e reversão. Cada evento mantém valor em centavos, conta, data efetiva, início do ciclo e instante de gravação. Uma reversão referencia a quitação original pelos dados vigentes e pela sequência de eventos da fatura. A visão `active_invoice_payments` considera apenas a última versão por fatura e omite reversões. Use essa visão nas agregações de caixa, nunca a soma do histórico inteiro.
+
+O app verifica a versão e o total no momento da gravação. Um gatilho atualiza `credit_invoices.paid_on` na mesma transação do evento. Compras quitadas ficam protegidas contra edição ou exclusão. A migração não inventa quitações. A reconciliação verifica as preferências atuais e processa os vencimentos em ordem, excluindo faturas com qualquer evento anterior. Assim, nem um pagamento manual nem uma reversão são sobrescritos pela automação. Veja [faturas](faturas.md).

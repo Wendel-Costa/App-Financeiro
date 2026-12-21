@@ -123,6 +123,22 @@ jest.mock('../../src/features/credit-cards/infrastructure/credit-limit-repositor
     }
   },
 }));
+jest.mock('../../src/features/credit-invoices/infrastructure/invoice-payment-repository', () => ({
+  InvoicePaymentRepository: class {
+    subscribe() {
+      return () => undefined;
+    }
+    async history() {
+      return [];
+    }
+    async reconcile() {
+      return 0;
+    }
+    async cashAfterPayments() {
+      return null;
+    }
+  },
+}));
 jest.mock('../../src/features/credit-invoices/infrastructure/credit-invoice-repository', () => ({
   CreditInvoiceRepository: class {
     async list() {
