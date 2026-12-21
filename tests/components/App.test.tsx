@@ -18,6 +18,7 @@ import ExpenseDetailsRoute from '../../src/app/gasto-detalhes';
 import ExpenseEditorRoute from '../../src/app/gasto-formulario';
 import TemplatesRoute from '../../src/app/gastos-rapidos';
 import TemplateEditorRoute from '../../src/app/gasto-modelo-formulario';
+import InvoiceRoute from '../../src/app/fatura';
 import CardsRoute from '../../src/app/cartoes';
 import CardEditorRoute from '../../src/app/cartao-formulario';
 import { CreditInvoiceRepository } from '../../src/features/credit-invoices/infrastructure/credit-invoice-repository';
@@ -141,6 +142,12 @@ jest.mock('../../src/features/credit-invoices/infrastructure/invoice-payment-rep
 }));
 jest.mock('../../src/features/credit-invoices/infrastructure/credit-invoice-repository', () => ({
   CreditInvoiceRepository: class {
+    async summaries() {
+      return [];
+    }
+    async details() {
+      throw new Error('Fatura não configurada.');
+    }
     async list() {
       return [];
     }
@@ -239,6 +246,7 @@ const routes = {
   categorias: CategoriesRoute,
   contas: AccountsRoute,
   cartoes: CardsRoute,
+  fatura: InvoiceRoute,
   'cartao-formulario': CardEditorRoute,
   entradas: IncomeRoute,
   'gasto-detalhes': ExpenseDetailsRoute,
@@ -1018,30 +1026,31 @@ describe('Compras e faturas de crédito', () => {
     expect(await screen.findByText(/registrado em Crédito/)).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Fechar confirmação' }));
   });
-  it('apresenta fatura com total e permite expandir compras sem duplicá-las', async () => {
+  it('abre a fatura, exibe uma única compra e volta para a aba Crédito', async () => {
     jest.spyOn(CreditCardRepository.prototype, 'list').mockResolvedValue([testCard]);
     jest
       .spyOn(CreditLimitRepository.prototype, 'list')
       .mockResolvedValue([creditLimit(testCard.id, 100000, 2500)]);
     const cycle = resolveCreditCycle('2027-01-10', testCard);
-    jest.spyOn(CreditInvoiceRepository.prototype, 'list').mockResolvedValue([
-      {
-        ...cycle,
-        id: 'invoice-1',
-        cardId: testCard.id,
-        paidOn: null,
-        totalCents: 1250,
-        purchases: [
-          {
-            id: 'expense-1',
-            name: 'Mercado',
-            date: '2027-01-10',
-            categoryId: expenseCategory.id,
-            amountCents: 1250,
-          },
-        ],
-      },
-    ]);
+    const detail = {
+      ...cycle,
+      id: 'invoice-1',
+      cardId: testCard.id,
+      paidOn: null,
+      totalCents: 1250,
+      purchases: [
+        {
+          id: 'expense-1',
+          name: 'Mercado',
+          date: '2027-01-10',
+          categoryId: expenseCategory.id,
+          amountCents: 1250,
+        },
+      ],
+    };
+    jest.spyOn(CreditCardRepository.prototype, 'get').mockResolvedValue(testCard);
+    jest.spyOn(CreditInvoiceRepository.prototype, 'summaries').mockResolvedValue([detail]);
+    jest.spyOn(CreditInvoiceRepository.prototype, 'details').mockResolvedValue(detail);
     await renderRouter(routes, { initialUrl: '/credito' });
     const invoice = await screen.findByRole('button', { name: 'Fatura Cartão Teste 20/01/2027' });
     expect(screen.getByText('R$ 12,50')).toBeOnTheScreen();
@@ -1049,8 +1058,107 @@ describe('Compras e faturas de crédito', () => {
     expect(screen.getByText('R$ 975,00')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Detalhes de Mercado' })).toBeNull();
     await fireEvent.press(invoice);
-    expect(screen.getByRole('button', { name: 'Detalhes de Mercado' })).toBeOnTheScreen();
-    await fireEvent.press(invoice);
+    expect(await screen.findByRole('button', { name: 'Detalhes de Mercado' })).toBeOnTheScreen();
+    expect(screen).toHavePathname('/fatura');
+    expect(await screen.findByRole('button', { name: 'Registrar pagamento' })).toBeOnTheScreen();
+    expect(screen.getAllByRole('button', { name: 'Detalhes de Mercado' })).toHaveLength(1);
+    await testRouter.back();
+    await waitFor(() => expect(screen).toHavePathname('/credito'));
+    expect(
+      await screen.findByRole('button', { name: 'Fatura Cartão Teste 20/01/2027' }),
+    ).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Detalhes de Mercado' })).toBeNull();
+  });
+});
+
+describe('Visão consolidada do crédito', () => {
+  const second = { ...testCard, id: 'card-b', name: 'Cartão B', limitCents: 200000 };
+  function setup() {
+    jest.spyOn(CreditCardRepository.prototype, 'list').mockResolvedValue([testCard, second]);
+    jest
+      .spyOn(CreditLimitRepository.prototype, 'list')
+      .mockResolvedValue([
+        creditLimit(testCard.id, 100000, 2000),
+        creditLimit(second.id, 200000, 5000),
+      ]);
+    jest.spyOn(CycleRuleRepository.prototype, 'list').mockResolvedValue(expenseRules);
+    const today = todayLocal();
+    const old = {
+      ...resolveCreditCycle(addDays(today, -90), testCard),
+      cardId: testCard.id,
+      id: 'old',
+      totalCents: 2000,
+      paidOn: null,
+    };
+    const open = {
+      ...resolveCreditCycle(today, second),
+      cardId: second.id,
+      id: 'open',
+      totalCents: 5000,
+      paidOn: null,
+    };
+    const paid = {
+      ...resolveCreditCycle(addDays(today, -140), second),
+      cardId: second.id,
+      id: 'paid',
+      totalCents: 8500,
+      paidOn: addDays(today, -100),
+    };
+    const list = jest
+      .spyOn(CreditInvoiceRepository.prototype, 'summaries')
+      .mockResolvedValue([old, open, paid]);
+    return { list, paid };
+  }
+  it('alterna o limite, a previsão e a situação sem trazer compras de outros cartões', async () => {
+    setup();
+    await renderRouter(routes, { initialUrl: '/credito' });
+    expect(await screen.findByText('R$ 2.930,00')).toBeOnTheScreen();
+    expect(screen.getByText('R$ 3.000,00')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Faturas por ciclo' }));
+    expect(screen.getByText('Total futuro')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Faturas por ciclo' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Filtrar por situação' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Vencidas' }));
+    expect(screen.getByText('Vencida')).toBeOnTheScreen();
+    expect(screen.queryByText('Aberta')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cartão B' }));
+    expect(screen.getByText('R$ 1.950,00')).toBeOnTheScreen();
+    expect(screen.getByText('Aberta')).toBeOnTheScreen();
+    expect(screen.queryByText('Vencida')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Pagas' }));
+    expect(screen.getByText('R$ 85,00')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cartão Teste' }));
+    expect(screen.getByText('Nenhuma fatura paga.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Todos' }));
+    expect(screen.getByText('R$ 2.930,00')).toBeOnTheScreen();
+  });
+  it('preserva o cartão e a seleção de pagas ao voltar dos detalhes', async () => {
+    const { paid } = setup();
+    jest
+      .spyOn(CreditInvoiceRepository.prototype, 'details')
+      .mockResolvedValue({ ...paid, purchases: [] });
+    jest.spyOn(CreditCardRepository.prototype, 'get').mockResolvedValue(second);
+    await renderRouter(routes, { initialUrl: '/credito' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Cartão B' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Pagas' }));
+    await fireEvent.press(screen.getByRole('button', { name: /^Fatura Cartão B / }));
+    expect(await screen.findByText(/Ciclo do pagamento/)).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Registrar pagamento' })).toBeNull();
+    await testRouter.back();
+    expect(
+      await screen.findByRole('button', { name: 'Cartão B', selected: true }),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Pagas', selected: true })).toBeOnTheScreen();
+    expect(screen.getByText('R$ 85,00')).toBeOnTheScreen();
+  });
+  it('permite repetir a consulta depois de um erro e abrir o gerenciamento', async () => {
+    const { list } = setup();
+    list.mockRejectedValueOnce(new Error('Erro ao consultar faturas.'));
+    await renderRouter(routes, { initialUrl: '/credito' });
+    expect(await screen.findByText('Erro ao consultar faturas.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Tentar novamente' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Gerenciar cartões' }));
+    expect(await screen.findByRole('button', { name: 'Arquivar Cartão B' })).toBeOnTheScreen();
+    expect(screen).toHavePathname('/cartoes');
   });
 });

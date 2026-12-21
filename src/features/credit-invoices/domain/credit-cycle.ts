@@ -31,7 +31,8 @@ export type InvoicePurchase = {
   categoryId: string;
   amountCents: number;
 };
-export type InvoiceSummary = CreditInvoice & { totalCents: number; purchases: InvoicePurchase[] };
+export type InvoiceLine = CreditInvoice & { totalCents: number };
+export type InvoiceSummary = InvoiceLine & { purchases: InvoicePurchase[] };
 export type InvoiceStatus = 'open' | 'closed' | 'overdue' | 'paid';
 export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
   open: 'Aberta',

@@ -9,6 +9,7 @@ import type { CreditCard } from '../../credit-cards/domain/credit-card';
 import {
   resolveCreditCycle,
   type CreditInvoice,
+  type InvoiceLine,
   type InvoiceSummary,
 } from '../domain/credit-cycle';
 
@@ -107,7 +108,29 @@ export class CreditInvoiceRepository {
   get(id: string): Promise<CreditInvoice> {
     return this.session.read((db) => readInvoice(db, id));
   }
+  // Load one amount per invoice, independently of the number of purchases.
+  summaries(): Promise<InvoiceLine[]> {
+    return this.session.read(async (db) => {
+      const rows = await db.getAllAsync<Row & { total: number }>(
+        `SELECT ${columns},SUM(e.amount_cents) AS total FROM credit_invoices i
+         JOIN expenses e ON e.invoice_id=i.id AND e.cancelled=0 GROUP BY i.id
+         ORDER BY i.due_date,i.id`,
+      );
+      return rows.map((row) => ({
+        ...toInvoice(row),
+        totalCents: requireNonNegativeCents(row.total),
+      }));
+    });
+  }
+  async details(id: string): Promise<InvoiceSummary> {
+    const [invoice] = await this.load(null, id);
+    if (!invoice) throw new Error('Esta fatura não tem mais compras ativas.');
+    return invoice;
+  }
   list(cardId: string | null = null): Promise<InvoiceSummary[]> {
+    return this.load(cardId, null);
+  }
+  private load(cardId: string | null, invoiceId: string | null): Promise<InvoiceSummary[]> {
     return this.session.read(async (db) => {
       type PurchaseRow = Row & {
         purchase_id: string;
@@ -119,9 +142,8 @@ export class CreditInvoiceRepository {
       const rows = await db.getAllAsync<PurchaseRow>(
         `SELECT ${columns},e.id AS purchase_id,e.date AS purchase_date,e.name AS purchase_name,e.category_id,e.amount_cents
         FROM credit_invoices i JOIN expenses e ON e.invoice_id=i.id AND e.cancelled=0
-        WHERE (? IS NULL OR i.card_id=?) ORDER BY i.closing_date DESC,i.id,e.date DESC,e.created_at DESC,e.id`,
-        cardId,
-        cardId,
+        WHERE ${invoiceId !== null ? 'i.id=?' : cardId !== null ? 'i.card_id=?' : '1=1'} ORDER BY i.closing_date DESC,i.id,e.date DESC,e.created_at DESC,e.id`,
+        ...(invoiceId !== null ? [invoiceId] : cardId !== null ? [cardId] : []),
       );
       const invoices = new Map<string, InvoiceSummary>();
       for (const row of rows) {

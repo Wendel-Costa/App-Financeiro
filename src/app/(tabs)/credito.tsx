@@ -1,4 +1,1 @@
-import CardsScreen from '../../features/credit-cards/presentation/CardsScreen';
-export default function CreditRoute() {
-  return <CardsScreen inTab />;
-}
+export { default } from '../../features/credit-cards/presentation/CreditScreen';

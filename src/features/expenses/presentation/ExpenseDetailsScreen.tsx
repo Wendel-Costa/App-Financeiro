@@ -87,7 +87,9 @@ export default function ExpenseDetailsScreen() {
     confirming.current = true;
     Alert.alert(
       'Excluir gasto?',
-      'O gasto será retirado do histórico e do total do ciclo.',
+      expense.invoiceId
+        ? 'A compra será retirada da fatura e o limite será liberado.'
+        : 'O gasto será retirado do histórico e do total do ciclo.',
       [
         {
           text: 'Cancelar',
@@ -205,7 +207,7 @@ export default function ExpenseDetailsScreen() {
               <Field label="Descrição" value={data.expense.description} />
             ) : null}
             <Field
-              label="Ciclo financeiro"
+              label={data.invoice ? 'Ciclo da compra' : 'Ciclo financeiro'}
               value={`${formatDateBR(data.cycle.start)} – ${formatDateBR(data.cycle.endInclusive)}`}
             />
           </AppCard>

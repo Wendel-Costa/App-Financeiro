@@ -1,4 +1,4 @@
-# Ciclos de crédito e faturas — C18 a C20
+# Ciclos de crédito e faturas — C18 a C21
 
 ## Regra de calendário
 
@@ -26,11 +26,21 @@ O gasto é registrado apenas uma vez em `expenses` e recebe a referência de uma
 
 ## Escopo
 
-O cadastro manual já permite escolher crédito e um cartão ativo, visualizar fechamento e vencimento, conferir o limite e expandir a fatura em Crédito. Os modelos de gastos rápidos também podem lançar crédito, e o limite utilizado e disponível estão visíveis por cartão. A quitação integral está disponível na própria fatura. A visão consolidada fica para o C21.
+O cadastro manual já permite escolher crédito e um cartão ativo, visualizar fechamento e vencimento, conferir o limite e abrir os detalhes em Crédito. Os modelos de gastos rápidos também podem lançar crédito, e o limite utilizado e disponível estão visíveis por cartão. A quitação integral está disponível na própria fatura. Os limites consolidados seguem as regras de [cartões](cartoes.md).
+
+## Consulta de faturas
+
+**Pendentes** mostra as faturas em ordem de vencimento, com as vencidas primeiro. Se houver mais de uma situação, o botão de filtro permite escolher abertas, fechadas ou vencidas. Toque novamente na situação ou feche o filtro para limpar a seleção. **Pagas** ordena pela data efetiva do pagamento, da mais recente para a mais antiga.
+
+**Faturas por ciclo** usa o vencimento de cada fatura pendente, independentemente do dia da compra. A previsão considera a regra financeira vigente em cada intervalo. Mostra o ciclo atual, o próximo e o total dos ciclos futuros, que já inclui o próximo. Não se somam essas duas últimas linhas. Vencimentos de ciclos anteriores permanecem na lista de pendentes. O valor em atraso considera todas as faturas vencidas da seleção.
+
+Exemplo para início do ciclo no dia 20 e consulta em 24/01. Um vencimento em 25/01 pertence ao ciclo de 20/01 a 19/02. Outro em 25/02 entra no ciclo seguinte. Se a segunda fatura for paga em 18/02, sai das pendências e a saída de caixa fica no ciclo de 20/01 a 19/02.
+
+A tela de detalhes identifica fechamento, vencimento, situação e ciclo previsto ou efetivo. A lista de compras tem data, nome, categoria e valor. Cada linha leva ao lançamento original. Voltar mantém o cartão e a seleção de faturas. A consulta inicial agrega os totais no SQLite e a tela de detalhes carrega apenas as compras ativas daquela fatura. Nenhuma migração ou dependência foi adicionada no C21.
 
 ## Pagamento manual e automático
 
-Em Crédito, expanda a fatura e toque em **Registrar pagamento**. O formulário usa a data atual e sugere a conta de pagamento do cartão. É possível trocar ambas antes de salvar. O registro pode ser antecipado ou atrasado. A data não pode ser futura nem anterior à última compra ativa. O valor é o total integral da fatura. Uma fatura aberta quitada fica protegida contra novas compras no mesmo período até desfazer a quitação.
+Em Crédito, abra a fatura e toque em **Registrar pagamento**. O formulário usa a data atual e sugere a conta de pagamento do cartão. É possível trocar ambas antes de salvar. O registro pode ser antecipado ou atrasado. A data não pode ser futura nem anterior à última compra ativa. O valor é o total integral da fatura. Uma fatura aberta quitada fica protegida contra novas compras no mesmo período até desfazer a quitação.
 
 O registro é exclusivamente local. Nenhuma transferência ou consulta bancária é feita. A preferência geral de pagamento automático vem ligada e a de cada novo cartão permanece desligada por padrão. Ative ambas para registrar automaticamente faturas de cartões ativos, usando a conta de pagamento ativa. A verificação ocorre na inicialização, ao retornar ao primeiro plano, ao abrir Crédito e periodicamente enquanto o app está ativo. A automação considera também pendências já vencidas quando habilitada. Sempre usa o vencimento da respectiva fatura, ainda que o aplicativo só reabra meses depois.
 
@@ -44,7 +54,7 @@ O aviso de déficit na aba Crédito usa o caixa consolidado estimado até hoje a
 
 1. Crie cartão com limite R$ 1.000,00, fechamento 20, vencimento 25 e inclusão do dia de fechamento.
 2. Em Gastos, registre uma compra de R$ 100,00 num dia 20 já transcorrido. Selecione Crédito e cartão. Confirme o fechamento e vencimento exibidos.
-3. Registre outra compra no dia 21 do mesmo mês (já transcorrido). Confira as duas faturas na aba Crédito; expanda para ver compras. Confira que nenhuma compra no crédito é exibida ou somada em Gastos.
+3. Registre outra compra no dia 21 do mesmo mês (já transcorrido). Confira as duas faturas na aba Crédito. Toque em cada uma para ver suas compras. Confira que nenhuma compra no crédito é exibida ou somada em Gastos.
 4. Edite uma data/valor, mude de cartão ou forma de pagamento, ou cancele uma compra. Verifique a associação e o total após voltar à aba Crédito.
 5. Tente ultrapassar o limite ou mudar o calendário com compras pendentes; confira a mensagem de bloqueio. Navegar entre ciclos financeiros não libera limite.
 6. Em Gastos rápidos, confira que novos modelos começam sem estrela selecionada, e que tocar no nome/valor do cartão mostra e recolhe as setas de ordenação.

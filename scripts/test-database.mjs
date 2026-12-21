@@ -1619,3 +1619,44 @@ test('desfazer após reutilizar limite expõe excesso e bloqueia novas compras',
     /Limite insuficiente/,
   );
 });
+
+test('C21 lista somente totais ativos e carrega separadamente as compras da fatura escolhida', async (t) => {
+  const { invoices, repo, purchase, card, cards } = await creditFixture(t);
+  const today = '2027-02-15';
+  const a = await repo.create(purchase, today);
+  const b = await repo.create({ ...purchase, name: 'Lanche', amountCents: 1200 }, today);
+  const c = await repo.create({ ...purchase, date: '2027-01-22', amountCents: 300 }, today);
+  const other = await cards.create({ ...card, name: 'Segundo' });
+  const d = await repo.create({ ...purchase, cardId: other.id, amountCents: 444 }, today);
+  await repo.cancel(b.id);
+  const summaries = await invoices.summaries();
+  assert.equal(summaries.length, 3);
+  assert.ok(summaries.every((item) => !('purchases' in item)));
+  assert.equal(summaries.find((item) => item.id === a.invoiceId).totalCents, 50000);
+  assert.deepEqual(
+    (await invoices.details(a.invoiceId)).purchases.map((item) => item.id),
+    [a.id],
+  );
+  assert.deepEqual(
+    (await invoices.details(d.invoiceId)).purchases.map((item) => item.id),
+    [d.id],
+  );
+  await repo.cancel(c.id);
+  await assert.rejects(invoices.details(c.invoiceId), /compras ativas/);
+  assert.equal((await invoices.summaries()).length, 2);
+});
+test('C21 reflete pagamento, correção e reversão no resumo e nos detalhes sem alterar a compra', async (t) => {
+  const { payments, input, invoices, first } = await paymentFixture(t);
+  const initial = await invoices.details(input.invoiceId);
+  const paid = await payments.pay(input, '2027-02-01');
+  assert.equal((await invoices.summaries())[0].paidOn, input.effectiveOn);
+  const updated = await payments.correct(
+    { ...input, effectiveOn: '2027-01-24', previousId: paid.id },
+    '2027-02-01',
+  );
+  assert.equal((await invoices.details(first.invoiceId)).paidOn, '2027-01-24');
+  assert.equal((await invoices.summaries())[0].paidOn, '2027-01-24');
+  await payments.undo(input.invoiceId, updated.id);
+  assert.equal((await invoices.summaries())[0].paidOn, null);
+  assert.deepEqual(await invoices.details(first.invoiceId), initial);
+});
