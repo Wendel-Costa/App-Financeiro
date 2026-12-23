@@ -428,6 +428,85 @@ export const MIGRATIONS: readonly Migration[] = [
         WHERE r.id=(SELECT MAX(h.id) FROM fixed_expense_revisions h WHERE h.fixed_expense_id=r.fixed_expense_id)`,
     ],
   },
+  {
+    version: 15,
+    name: 'fixed_expense_occurrences',
+    statements: [
+      `CREATE TABLE fixed_expense_occurrences (
+        id INTEGER PRIMARY KEY,
+        fixed_expense_id TEXT NOT NULL REFERENCES fixed_expenses(id),
+        revision_id INTEGER NOT NULL,
+        month TEXT NOT NULL CHECK(length(month)=7 AND month=substr(due_date,1,7)),
+        due_date TEXT NOT NULL CHECK(length(due_date)=10 AND date(due_date,'+0 days') IS due_date),
+        cycle_start TEXT NOT NULL CHECK(length(cycle_start)=10 AND date(cycle_start,'+0 days') IS cycle_start AND cycle_start<=due_date),
+        amount_cents INTEGER NOT NULL CHECK(typeof(amount_cents)='integer' AND amount_cents BETWEEN 1 AND 9007199254740991),
+        state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','paid','cancelled','withdrawn')),
+        reserve_enabled INTEGER NOT NULL CHECK(reserve_enabled IN (0,1)),
+        manual_only INTEGER NOT NULL DEFAULT 0 CHECK(manual_only IN (0,1)),
+        adjusted INTEGER NOT NULL DEFAULT 0 CHECK(adjusted IN (0,1)),
+        warning TEXT CHECK(warning IS NULL OR state='pending'),
+        version INTEGER NOT NULL DEFAULT 1 CHECK(version>0),
+        UNIQUE(fixed_expense_id,month),
+        FOREIGN KEY(fixed_expense_id,revision_id) REFERENCES fixed_expense_revisions(fixed_expense_id,id)
+      )`,
+      'CREATE INDEX fixed_cycle ON fixed_expense_occurrences(cycle_start,state,due_date)',
+      "CREATE INDEX fixed_pending ON fixed_expense_occurrences(due_date,id) WHERE state='pending'",
+      `ALTER TABLE expenses ADD COLUMN fixed_occurrence_id INTEGER REFERENCES fixed_expense_occurrences(id)
+        CHECK((origin='fixed')=(fixed_occurrence_id IS NOT NULL))`,
+      `ALTER TABLE expenses ADD COLUMN fixed_action TEXT
+        CHECK((fixed_action IS NULL AND fixed_occurrence_id IS NULL) OR
+          (fixed_action IS NOT NULL AND fixed_action IN ('automatic','manual','correction') AND fixed_occurrence_id IS NOT NULL))`,
+      'CREATE UNIQUE INDEX fixed_single_payment ON expenses(fixed_occurrence_id) WHERE fixed_occurrence_id IS NOT NULL AND cancelled=0',
+      `CREATE TRIGGER fixed_payment_guard BEFORE INSERT ON expenses WHEN NEW.origin='fixed'
+        BEGIN
+          SELECT RAISE(ABORT,'Cobrança incompatível') WHERE NEW.cancelled<>0 OR NEW.kind<>'expense' OR NOT EXISTS(
+            SELECT 1 FROM fixed_expense_occurrences o JOIN fixed_expense_revisions r ON r.id=o.revision_id
+            WHERE o.id=NEW.fixed_occurrence_id AND o.state='pending' AND o.amount_cents=NEW.amount_cents
+              AND r.payment_method=NEW.payment_method AND r.category_id=NEW.category_id
+              AND ((r.card_id IS NULL AND r.account_id IS NEW.account_id) OR
+                EXISTS(SELECT 1 FROM credit_invoices i WHERE i.id=NEW.invoice_id AND i.card_id=r.card_id))
+              AND (NEW.fixed_action<>'automatic' OR (o.manual_only=0 AND r.auto_pay=1 AND NEW.date=o.due_date))
+          );
+        END`,
+      `CREATE TRIGGER fixed_payment_apply AFTER INSERT ON expenses WHEN NEW.origin='fixed'
+        BEGIN UPDATE fixed_expense_occurrences SET state='paid',warning=NULL,version=version+1
+          WHERE id=NEW.fixed_occurrence_id; END`,
+      `CREATE TRIGGER fixed_payment_undo AFTER UPDATE OF cancelled ON expenses
+        WHEN OLD.origin='fixed' AND OLD.cancelled=0 AND NEW.cancelled=1
+        BEGIN UPDATE fixed_expense_occurrences SET state='pending',manual_only=1,version=version+1
+          WHERE id=OLD.fixed_occurrence_id; END`,
+      `CREATE TRIGGER fixed_payment_lock BEFORE UPDATE ON expenses
+        WHEN (OLD.origin='fixed' OR NEW.origin='fixed') AND NOT (
+          OLD.cancelled=0 AND NEW.cancelled=1 AND NEW.id=OLD.id AND NEW.origin=OLD.origin
+          AND NEW.fixed_occurrence_id=OLD.fixed_occurrence_id AND NEW.fixed_action=OLD.fixed_action
+          AND NEW.amount_cents=OLD.amount_cents AND NEW.date=OLD.date AND NEW.name=OLD.name
+          AND NEW.account_id IS OLD.account_id AND NEW.invoice_id IS OLD.invoice_id AND NEW.kind=OLD.kind
+          AND NEW.payment_method=OLD.payment_method AND NEW.category_id=OLD.category_id
+          AND NEW.description=OLD.description AND NEW.created_at=OLD.created_at)
+        BEGIN SELECT RAISE(ABORT,'Use a correção do gasto fixo'); END`,
+      `CREATE TRIGGER fixed_payment_keep BEFORE DELETE ON expenses WHEN OLD.origin='fixed'
+        BEGIN SELECT RAISE(ABORT,'Histórico de pagamento protegido'); END`,
+      `CREATE TRIGGER fixed_occurrence_guard BEFORE UPDATE ON fixed_expense_occurrences
+        WHEN NEW.fixed_expense_id<>OLD.fixed_expense_id OR NEW.month<>OLD.month OR NEW.id<>OLD.id
+          OR OLD.state='cancelled' OR (NEW.state='paid')<>EXISTS(
+            SELECT 1 FROM expenses WHERE fixed_occurrence_id=OLD.id AND cancelled=0)
+          OR (OLD.state='paid' AND NEW.state='paid')
+        BEGIN SELECT RAISE(ABORT,'Alteração de cobrança inválida'); END`,
+      `CREATE TRIGGER fixed_occurrence_keep BEFORE DELETE ON fixed_expense_occurrences
+        BEGIN SELECT RAISE(ABORT,'Histórico de cobrança protegido'); END`,
+      `CREATE VIEW fixed_expense_schedule AS
+        SELECT o.id,o.fixed_expense_id AS fixedExpenseId,o.revision_id AS revisionId,o.month,
+          o.due_date AS dueDate,o.cycle_start AS cycleStart,o.amount_cents AS amountCents,
+          o.state,o.version,o.warning,r.name,r.category_id AS categoryId,r.payment_method AS paymentMethod,
+          r.account_id AS accountId,r.card_id AS cardId,r.notes,r.auto_pay AS autoPay,o.manual_only AS manualOnly,
+          o.adjusted,o.reserve_enabled AS reserveEnabled,
+          CASE WHEN o.state='pending' AND o.reserve_enabled=1 AND r.payment_method<>'credit'
+            THEN o.amount_cents ELSE 0 END AS reservedCents,
+          e.id AS expenseId,e.date AS paidOn,e.fixed_action AS action,e.invoice_id AS invoiceId
+        FROM fixed_expense_occurrences o JOIN fixed_expense_revisions r ON r.id=o.revision_id
+        LEFT JOIN expenses e ON e.fixed_occurrence_id=o.id AND e.cancelled=0`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

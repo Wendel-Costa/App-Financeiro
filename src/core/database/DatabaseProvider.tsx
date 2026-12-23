@@ -1,6 +1,6 @@
 import { openDatabaseAsync } from 'expo-sqlite';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, StyleSheet, View } from 'react-native';
 
 import { AppButton } from '../../shared/components/AppButton';
 import { AppText } from '../../shared/components/AppText';
@@ -59,16 +59,38 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
     const repo = new IncomeRepository(state.session);
     const payments = new InvoicePaymentRepository(state.session);
     let running = false;
+    let mounted = true;
+    let lastWarning = '';
+    function warn(message: string) {
+      if (!mounted || message === lastWarning) return;
+      lastWarning = message;
+      if (message) Alert.alert('Pagamentos pendentes', message);
+    }
     const reconcile = () => {
       if (running) return;
       running = true;
       // The entries screen also reconciles and displays failures. Retry on resume.
       const today = todayLocal();
-      void Promise.allSettled([repo.reconcileSalary(today), payments.reconcile(today)]).finally(
-        () => {
+      void Promise.allSettled([repo.reconcileSalary(today), payments.reconcileScheduled(today)])
+        .then(([, result]) => {
+          if (result.status === 'rejected') {
+            warn('Não foi possível conferir os pagamentos. O aplicativo tentará novamente.');
+            return;
+          }
+          const { warnings } = result.value;
+          const first = warnings[0];
+          warn(
+            first
+              ? first.name +
+                  ' — ' +
+                  first.message +
+                  (warnings.length > 1 ? ' Outras pendências: ' + (warnings.length - 1) + '.' : '')
+              : '',
+          );
+        })
+        .finally(() => {
           running = false;
-        },
-      );
+        });
     };
     reconcile();
     const subscription = AppState.addEventListener('change', (next) => {
@@ -78,6 +100,7 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
       if (AppState.currentState === 'active') reconcile();
     }, 60000);
     return () => {
+      mounted = false;
       subscription.remove();
       clearInterval(timer);
     };

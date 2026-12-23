@@ -1,5 +1,5 @@
 import type { DatabaseReader, DatabaseSession } from '../../../core/database/database';
-import { parseFinancialDate } from '../../../core/dates/dates';
+import { parseFinancialDate, todayLocal } from '../../../core/dates/dates';
 import {
   type FinancialCycleRule,
   assertCycleStartDay,
@@ -16,6 +16,15 @@ import {
 } from '../domain/financial-settings';
 
 const AUTOMATIONS_KEY = 'financial_automations';
+const FIXED_AUTO_FROM = 'fixed_expenses_auto_from';
+
+export async function readFixedAutoFrom(db: DatabaseReader) {
+  const row = await db.getFirstAsync<{ value: string }>(
+    'SELECT value FROM settings WHERE key=?',
+    FIXED_AUTO_FROM,
+  );
+  return row ? parseFinancialDate(row.value) : null;
+}
 
 type SalaryRow = {
   amount_cents: number;
@@ -116,7 +125,10 @@ export class FinancialSettingsRepository {
     });
   }
 
-  saveAutomations(input: AutomationPreferences): Promise<AutomationPreferences> {
+  saveAutomations(
+    input: AutomationPreferences,
+    today: string = todayLocal(),
+  ): Promise<AutomationPreferences> {
     validateAutomations(input);
     const value = {
       autoPayInvoices: input.autoPayInvoices,
@@ -124,6 +136,16 @@ export class FinancialSettingsRepository {
       autoPayFixedExpenses: input.autoPayFixedExpenses,
     };
     return this.session.transaction(async (db) => {
+      // Do not interpret existing unpaid bills as paid when automatic recording is enabled.
+      if (value.autoPayFixedExpenses && !(await readAutomations(db)).autoPayFixedExpenses) {
+        await db.runAsync(
+          `INSERT INTO settings (key,value,updated_at) VALUES (?,?,?)
+          ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`,
+          FIXED_AUTO_FROM,
+          parseFinancialDate(today),
+          new Date().toISOString(),
+        );
+      }
       await db.runAsync(
         `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,

@@ -1,4 +1,4 @@
-# Gastos fixos — C22
+# Gastos fixos — C22 e C23
 
 Compromissos mensais recorrentes possuem identidade estável e revisões imutáveis.
 O cadastro inclui nome, valor inteiro positivo em centavos, categoria, forma de
@@ -42,18 +42,83 @@ Alterações feitas antes de uma cobrança futura afetam essa cobrança. Ocorrê
 materializadas deverão manter sua própria versão, com ajuste explicitamente
 selecionado pelo usuário quando pendentes; não reescrever valores pagos.
 
-## Próximas etapas
+## Cobranças mensais e reservas — C23
 
-Este commit implementa apenas o domínio, a migração e o repositório de recorrências.
-Não cria ocorrências persistentes, reservas, gastos, compras, faturas ou pagamentos;
-não altera o saldo ou o limite. A preferência individual de pagamento automático
-é armazenada e ainda não tem efeito financeiro. A geração idempotente de
-ocorrências, reserva antecipada, confirmação e integração com o motor financeiro
-pertencem ao C23 e às etapas de automação. A interface de cadastro e gerenciamento
-será feita no C24. Não há dados recorrentes fictícios.
+A migração 15 cria uma ocorrência por compromisso e mês civil. O identificador
+da revisão preserva categoria, conta, cartão, forma de pagamento e observações.
+A ocorrência guarda valor, vencimento, início do ciclo, situação e versão.
+O cadastro da recorrência permanece separado das movimentações.
 
-O C23 deve usar `readFixedExpenseHistories` no executor da própria transação,
-preservar a competência e a revisão em cada ocorrência, impor unicidade por
-recorrência e mês, e não gerar novamente uma ocorrência que já tenha sido
-registrada ou cancelada. Compromissos no crédito devem passar pela mesma
-validação de limite e fatura dos gastos comuns, sem dedução dupla de caixa.
+O calendário é sincronizado até o último dia do ciclo aberto. A reconciliação
+consulta também competências anteriores, inclusive após meses sem uso.
+Sem ciclo configurado, nenhuma cobrança é gerada. Duas execuções para o mesmo
+período reutilizam a mesma ocorrência. A mudança de dia de início do ciclo
+segue as fronteiras das regras financeiras. Em meses curtos o vencimento usa o
+último dia, preservando o dia originalmente configurado.
+
+### Preferências
+
+| Reserva no ciclo | Registro automático | Comportamento de uma cobrança comum |
+|---|---|---|
+| Ativada | Desativado | O valor fica reservado até a confirmação manual. |
+| Ativada | Ativado | A reserva dá lugar à saída na data de cobrança, se a recorrência também autorizar o registro. |
+| Desativada | Ativado | A saída entra na data de cobrança, se autorizada pela recorrência. |
+| Desativada | Desativado | A previsão permanece disponível até o registro manual. |
+
+O registro automático é local. O aplicativo não movimenta uma conta bancária.
+A ativação global grava a data civil inicial. Vencimentos anteriores a essa
+data ficam para conferência manual. A reconciliação conserva o vencimento
+original ao recuperar registros posteriores à ativação. Ao mudar a preferência
+de reserva, as pendências do ciclo aberto são recalculadas. Os ciclos já
+encerrados preservam a preferência materializada. Cobranças atrasadas continuam
+disponíveis no ciclo de vencimento. A saída entra no ciclo da data paga.
+
+### Movimentações e orçamento
+
+A visão `fixed_expense_schedule` calcula a reserva a partir da própria
+ocorrência pendente. A baixa insere um único gasto com origem `fixed`.
+O vínculo com a ocorrência e a mudança de situação são atômicos.
+O orçamento do ciclo soma as saídas reais e apenas as reservas ainda pendentes
+do ciclo. O saldo disponível em dinheiro resulta do saldo real menos essas
+reservas. Se o saldo inicial estiver ausente, o valor disponível fica
+indeterminado. Valores negativos são preservados.
+
+Por exemplo, com R$ 3.000,00 no dia 20 e R$ 100,00 a pagar no dia 5, a
+reserva deixa R$ 2.900,00 disponíveis. Confirmar o pagamento reduz o saldo
+real para R$ 2.900,00, zera a reserva e mantém a disponibilidade.
+
+No crédito, a previsão aparece separada. Registrar a cobrança significa criar
+a compra na fatura e consumir limite. A saída de dinheiro ocorre na quitação
+da fatura. A aba Gastos continua excluindo compras no crédito. Se o cartão
+estiver sem limite ou houver uma referência arquivada, a ocorrência fica
+pendente com aviso. A próxima verificação tenta novamente enquanto a automação
+estiver habilitada. As demais cobranças válidas podem ser concluídas.
+
+### Processamento e correções
+
+O provedor verifica pagamentos na abertura, no retorno ao primeiro plano e
+periodicamente enquanto o aplicativo está ativo. A rotina programada processa
+cobranças por data e identificador. Faturas automáticas vencidas em dias
+anteriores são liquidadas antes de reutilizar limite. No mesmo dia, a compra
+precede a quitação. A rotina não garante execução com o aplicativo fechado.
+
+- A revisão esperada protege contra toque duplicado ou dados desatualizados.
+- A edição da recorrência atualiza previsões futuras. Pausas retiram cobranças
+  projetadas. Uma retomada aplicável pode reutilizar a identidade da previsão.
+- Uma pendência selecionada pode receber valor e vencimento próprios dentro do
+  mês, em ciclo já iniciado. O ajuste não modifica as outras competências.
+- Cancelar uma ocorrência libera sua reserva e bloqueia sua recriação automática.
+- Desfazer cancela o gasto e mantém a cobrança em modo manual. A correção cancela
+  o gasto antigo e grava o novo na mesma transação. Uma falha preserva o
+  lançamento original. Compras de faturas pagas permanecem protegidas.
+- A interface de gerenciamento das ocorrências está prevista para o C24.
+  O painel consolidado e os investimentos completos seguem nas etapas próprias.
+
+### Verificação
+
+Os testes do Jest conferem totais, atrasos, precisão e conversão de reserva
+em saída. Os testes de integração usam SQLite em arquivos temporários.
+Cobrem migração, reabertura, execuções repetidas, permissões de automação,
+pausas, correção, reversão, falha transacional, limite insuficiente e faturas.
+O cenário integrado usa uma saída de aporte sintética de R$ 1.000,00 para
+exercitar o cálculo antes da implementação do módulo de investimentos.

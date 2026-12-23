@@ -126,3 +126,19 @@ A visão `current_fixed_expenses` consulta a última revisão. As revisões são
 protegidas contra edição, exclusão e inserção fora de ordem; a exclusão do
 compromisso é lógica. A migração não altera lançamentos, faturas ou pagamentos
 existentes e não gera cobrança automática. Veja [gastos fixos](gastos-fixos.md).
+
+## C23 — ocorrências e reservas de gastos fixos
+
+A migração 15 adiciona `fixed_expense_occurrences` e a visão
+`fixed_expense_schedule`. A chave única combina identificador do compromisso e
+competência civil. A referência composta mantém a revisão ligada ao compromisso
+correto. Cada ocorrência pode ter vários pagamentos históricos em `expenses`,
+com um único pagamento ativo, protegido por índice parcial. Os campos novos
+`fixed_occurrence_id` e `fixed_action` identificam a ocorrência e a forma de
+registro. Os gatilhos sincronizam baixa e reversão com o lançamento correspondente.
+
+A preferência de reserva fica na ocorrência. A visão calcula `reservedCents`
+apenas para pendências fora do crédito com reserva ativada. A chave de
+configuração `fixed_expenses_auto_from` indica desde quando a opção global
+de registro automático pode confirmar cobranças. A migração não cria exemplos
+nem pagamentos. Consulte [gastos fixos](gastos-fixos.md).

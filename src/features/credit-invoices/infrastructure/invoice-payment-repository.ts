@@ -1,3 +1,5 @@
+import { readCashPosition } from '../../../core/money/cash-position';
+import { reconcileFixedOccurrences } from '../../fixed-expenses/infrastructure/fixed-occurrence-repository';
 import type {
   DatabaseReader,
   DatabaseSession,
@@ -136,56 +138,54 @@ export class InvoicePaymentRepository {
   // Consolidated cash through today for the modules already available. Credit purchases never count twice.
   cashAfterPayments(today: string) {
     parseFinancialDate(today);
-    return this.session.read(async (db) => {
-      const opening = await db.getFirstAsync<{ start_date: string; amount_cents: number }>(
-        'SELECT start_date,amount_cents FROM opening_balance WHERE id=1',
-      );
-      if (!opening || opening.start_date > today) return null;
-      const rows = await db.getAllAsync<{ amount: number }>(
-        `SELECT amount_cents AS amount FROM income WHERE cancelled=0 AND date BETWEEN ? AND ?
-        UNION ALL SELECT -amount_cents FROM expenses WHERE cancelled=0 AND payment_method<>'credit' AND date BETWEEN ? AND ?
-        UNION ALL SELECT -amount_cents FROM active_invoice_payments WHERE effective_on BETWEEN ? AND ?`,
-        opening.start_date,
-        today,
-        opening.start_date,
-        today,
-        opening.start_date,
-        today,
-      );
-      return sumCents([opening.amount_cents, ...rows.map((row) => row.amount)]);
-    });
+    return this.session.read(async (db) => (await readCashPosition(db, today)).cashCents);
   }
   async reconcile(today: string) {
+    return (await this.reconcileScheduled(today)).invoicesPaid;
+  }
+  async reconcileScheduled(today: string) {
     parseFinancialDate(today);
-    const count = await this.session.transaction(async (db) => {
-      if (!(await readAutomations(db)).autoPayInvoices) return 0;
-      const due = await db.getAllAsync<{ id: string; account: string; due: string; total: number }>(
-        `
+    const result = await this.session.transaction(async (db) => {
+      const { autoPayInvoices } = await readAutomations(db);
+      let invoicesPaid = 0;
+      async function settleDue(cutoff: string, inclusive: boolean) {
+        if (!autoPayInvoices) return;
+        const due = await db.getAllAsync<{
+          id: string;
+          account: string;
+          due: string;
+          total: number;
+        }>(
+          `
         SELECT i.id,c.payment_account_id AS account,i.due_date AS due,SUM(e.amount_cents) AS total
         FROM credit_invoices i JOIN credit_cards c ON c.id=i.card_id
         JOIN accounts a ON a.id=c.payment_account_id JOIN expenses e ON e.invoice_id=i.id AND e.cancelled=0
-        WHERE i.paid_on IS NULL AND i.due_date<=? AND c.auto_pay=1 AND c.archived=0 AND a.archived=0
+        WHERE i.paid_on IS NULL AND i.due_date${inclusive ? '<=' : '<'}? AND c.auto_pay=1 AND c.archived=0 AND a.archived=0
           AND NOT EXISTS(SELECT 1 FROM invoice_payments h WHERE h.invoice_id=i.id)
         GROUP BY i.id,c.payment_account_id,i.due_date ORDER BY i.due_date,i.id`,
-        today,
-      );
-      for (const row of due) {
-        await settle(
-          db,
-          {
-            invoiceId: row.id,
-            accountId: row.account,
-            effectiveOn: row.due,
-            expectedCents: row.total,
-            previousId: null,
-          },
-          today,
-          'automatic',
+          cutoff,
         );
+        for (const row of due) {
+          await settle(
+            db,
+            {
+              invoiceId: row.id,
+              accountId: row.account,
+              effectiveOn: row.due,
+              expectedCents: row.total,
+              previousId: null,
+            },
+            today,
+            'automatic',
+          );
+        }
+        invoicesPaid += due.length;
       }
-      return due.length;
+      const fixed = await reconcileFixedOccurrences(db, today, (date) => settleDue(date, false));
+      await settleDue(today, true);
+      return { ...fixed, invoicesPaid };
     });
-    if (count) this.notify();
-    return count;
+    if (result.invoicesPaid || result.posted) this.notify();
+    return result;
   }
 }

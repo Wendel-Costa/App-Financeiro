@@ -131,7 +131,8 @@ async function prepareExpense(
 async function insertExpense(
   db: TransactionConnection,
   input: ExpenseInput,
-  origin: 'manual' | 'template',
+  origin:
+    'manual' | 'template' | { occurrenceId: number; action: 'manual' | 'automatic' | 'correction' },
 ): Promise<Expense> {
   const { value, invoiceId } = await prepareExpense(db, input);
   const generated = await db.getFirstAsync<{ id: string }>(
@@ -140,7 +141,9 @@ async function insertExpense(
   if (!generated) throw new Error('Identificador indisponível.');
   const now = new Date().toISOString();
   await db.runAsync(
-    'INSERT INTO expenses (id,date,name,category_id,payment_method,amount_cents,account_id,description,kind,origin,created_at,updated_at,invoice_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    typeof origin === 'string'
+      ? 'INSERT INTO expenses (id,date,name,category_id,payment_method,amount_cents,account_id,description,kind,origin,created_at,updated_at,invoice_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
+      : 'INSERT INTO expenses (id,date,name,category_id,payment_method,amount_cents,account_id,description,kind,origin,created_at,updated_at,invoice_id,fixed_occurrence_id,fixed_action) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     generated.id,
     value.date,
     value.name,
@@ -150,12 +153,22 @@ async function insertExpense(
     value.accountId,
     value.description,
     value.kind,
-    origin,
+    typeof origin === 'string' ? origin : 'fixed',
     now,
     now,
     invoiceId,
+    ...(typeof origin === 'string' ? [] : [origin.occurrenceId, origin.action]),
   );
   return get(db, generated.id);
+}
+export function insertFixedExpense(
+  db: TransactionConnection,
+  input: ExpenseInput,
+  today: string,
+  occurrenceId: number,
+  action: 'manual' | 'automatic' | 'correction',
+): Promise<Expense> {
+  return insertExpense(db, validateExpense(input, today), { occurrenceId, action });
 }
 export class ExpenseRepository {
   constructor(private readonly session: DatabaseSession) {}
