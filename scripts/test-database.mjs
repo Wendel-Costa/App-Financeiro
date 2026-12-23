@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
+import { FixedExpenseRepository } from '../build/database-tests/features/fixed-expenses/infrastructure/fixed-expense-repository.js';
 import { InvoicePaymentRepository } from '../build/database-tests/features/credit-invoices/infrastructure/invoice-payment-repository.js';
 import { CreditLimitRepository } from '../build/database-tests/features/credit-cards/infrastructure/credit-limit-repository.js';
 import { CreditInvoiceRepository } from '../build/database-tests/features/credit-invoices/infrastructure/credit-invoice-repository.js';
@@ -1659,4 +1660,283 @@ test('C21 reflete pagamento, correção e reversão no resumo e nos detalhes sem
   await payments.undo(input.invoiceId, updated.id);
   assert.equal((await invoices.summaries())[0].paidOn, null);
   assert.deepEqual(await invoices.details(first.invoiceId), initial);
+});
+
+const fixedInput = {
+  name: 'Academia',
+  amountCents: 10000,
+  categoryId: sampleExpense.categoryId,
+  paymentMethod: 'cash',
+  accountId: null,
+  cardId: null,
+  billingDay: 5,
+  startDate: '2027-01-01',
+  endDate: null,
+  notes: 'Mensalidade',
+  autoPay: false,
+};
+async function fixedFixture(t) {
+  const f = await creditFixture(t);
+  return { ...f, fixed: new FixedExpenseRepository(f.session) };
+}
+
+test('C22 migração 14 preserva compras e pagamentos anteriores sem gerar compromissos', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db, MIGRATIONS.slice(0, 13));
+  const session = new DatabaseSession(db);
+  await new CycleRuleRepository(session).initialize(20);
+  const account = await new AccountRepository(session).create('Banco legado');
+  const card = await new CreditCardRepository(session).create({
+    name: 'Cartão legado',
+    accountId: account.id,
+    paymentAccountId: account.id,
+    limitCents: 50000,
+    closingDay: 20,
+    dueDay: 25,
+    closingInclusive: true,
+    autoPay: false,
+    color: null,
+  });
+  const expenses = new ExpenseRepository(session);
+  const expense = await expenses.create(
+    { ...sampleExpense, date: '2027-01-10', paymentMethod: 'credit', cardId: card.id },
+    '2027-02-01',
+  );
+  const payments = new InvoicePaymentRepository(session);
+  const paid = await payments.pay(
+    {
+      invoiceId: expense.invoiceId,
+      accountId: account.id,
+      effectiveOn: '2027-01-25',
+      expectedCents: expense.amountCents,
+      previousId: null,
+    },
+    '2027-02-01',
+  );
+  const invoices = new CreditInvoiceRepository(session);
+  const before = await invoices.details(expense.invoiceId);
+  await initializeDatabase(db);
+  await initializeDatabase(db);
+  assert.equal(await count(db, 'schema_migrations'), 14);
+  assert.equal(await count(db, 'fixed_expenses'), 0);
+  assert.equal(await count(db, 'fixed_expense_revisions'), 0);
+  assert.deepEqual(await expenses.get(expense.id), expense);
+  assert.deepEqual(await invoices.details(expense.invoiceId), before);
+  assert.deepEqual(
+    (await payments.history(expense.invoiceId)).map((event) => ({ ...event })),
+    [paid],
+  );
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+});
+
+test('C22 cadastro e revisões persistem após fechar e reabrir a conexão', async (t) => {
+  const connect = fixture(t);
+  const db = connect();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const repo = new FixedExpenseRepository(session);
+  const created = await repo.create(fixedInput, '2027-01-01');
+  assert.match(created.id, /^[0-9a-f-]{36}$/);
+  const edited = await repo.edit(
+    created.id,
+    { ...fixedInput, amountCents: 12500 },
+    '2027-02-10',
+    created.revisionId,
+  );
+  assert.equal(edited.id, created.id);
+  assert.equal(edited.createdAt, created.createdAt);
+  await session.close();
+  const reopened = connect();
+  await initializeDatabase(reopened);
+  const read = new FixedExpenseRepository(new DatabaseSession(reopened));
+  assert.deepEqual(await read.list(), [edited]);
+  assert.deepEqual(await read.history(created.id), [created, edited]);
+  assert.deepEqual(
+    (await read.preview('2027-01-01', '2027-04-01')).map((item) => [
+      item.dueDate,
+      item.input.amountCents,
+    ]),
+    [
+      ['2027-01-05', 10000],
+      ['2027-02-05', 10000],
+      ['2027-03-05', 12500],
+    ],
+  );
+  assert.deepEqual(await reopened.getAllAsync('PRAGMA foreign_key_check'), []);
+});
+
+test('C22 valida vínculos de categoria, conta e cartão sem deixar cadastro parcial', async (t) => {
+  const { db, fixed, account, card } = await fixedFixture(t);
+  await assert.rejects(
+    fixed.create(
+      { ...fixedInput, categoryId: '00000000-0000-4000-8000-000000000099' },
+      '2027-01-01',
+    ),
+    /categoria ativa/,
+  );
+  await assert.rejects(
+    fixed.create({ ...fixedInput, paymentMethod: 'pix' }, '2027-01-01'),
+    /conta/,
+  );
+  await assert.rejects(
+    fixed.create({ ...fixedInput, amountCents: -100 }, '2027-01-01'),
+    /maior que zero/,
+  );
+  await assert.rejects(
+    fixed.create(
+      { ...fixedInput, paymentMethod: 'credit', accountId: account.id, cardId: card.id },
+      '2027-01-01',
+    ),
+    /conta será definida/,
+  );
+  assert.equal(await count(db, 'fixed_expenses'), 0);
+  assert.equal(await count(db, 'fixed_expense_revisions'), 0);
+  const pix = await fixed.create(
+    { ...fixedInput, paymentMethod: 'pix', accountId: account.id },
+    '2027-01-01',
+  );
+  assert.equal(pix.accountId, account.id);
+  const credit = await fixed.create(
+    { ...fixedInput, paymentMethod: 'credit', cardId: card.id, autoPay: true },
+    '2027-01-01',
+  );
+  assert.equal(credit.cardId, card.id);
+  assert.equal(credit.accountId, null);
+  assert.equal(credit.autoPay, true);
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+});
+
+test('C22 referências arquivadas preservam histórico, mas não podem ser escolhidas nem reativadas', async (t) => {
+  const { fixed, cards, card, session, accounts, account } = await fixedFixture(t);
+  const categories = new CategoryRepository(session);
+  const r = await fixed.create(
+    { ...fixedInput, paymentMethod: 'credit', cardId: card.id },
+    '2027-01-01',
+  );
+  const stopped = await fixed.setState(r.id, 'inactive', '2027-02-01', r.revisionId);
+  await cards.setArchived(card.id, true);
+  await assert.rejects(
+    fixed.setState(r.id, 'active', '2027-02-02', stopped.revisionId),
+    /cartão ativo/,
+  );
+  await assert.rejects(
+    fixed.create({ ...fixedInput, paymentMethod: 'credit', cardId: card.id }, '2027-02-02'),
+    /cartão ativo/,
+  );
+  await accounts.setArchived(account.id, true);
+  await assert.rejects(
+    fixed.create({ ...fixedInput, paymentMethod: 'pix', accountId: account.id }, '2027-02-02'),
+    /conta ativa/,
+  );
+  await categories.setArchived(fixedInput.categoryId, true);
+  await assert.rejects(fixed.create(fixedInput, '2027-02-02'), /categoria ativa/);
+  const edited = await fixed.edit(
+    r.id,
+    { ...stopped, notes: 'Ajuste de observação' },
+    '2027-02-02',
+    stopped.revisionId,
+  );
+  assert.equal(edited.cardId, r.cardId);
+  assert.equal(edited.categoryId, r.categoryId);
+  assert.equal((await fixed.history(r.id)).length, 3);
+});
+
+test('C22 desativar, reativar, arquivar e excluir preservam competências anteriores', async (t) => {
+  const { fixed, db } = await fixedFixture(t);
+  const a = await fixed.create(fixedInput, '2027-01-01');
+  const b = await fixed.setState(a.id, 'inactive', '2027-02-01', a.revisionId);
+  assert.equal((await fixed.list())[0].state, 'inactive');
+  const c = await fixed.setState(a.id, 'active', '2027-03-01', b.revisionId);
+  const d = await fixed.setState(a.id, 'archived', '2027-04-01', c.revisionId);
+  assert.equal((await fixed.list()).length, 0);
+  assert.deepEqual(await fixed.list(true), [d]);
+  const e = await fixed.setState(a.id, 'active', '2027-05-01', d.revisionId);
+  const f = await fixed.setState(a.id, 'deleted', '2027-06-01', e.revisionId);
+  assert.deepEqual(await fixed.list(true), []);
+  assert.deepEqual(await fixed.get(a.id), f);
+  assert.deepEqual(await fixed.history(a.id), [a, b, c, d, e, f]);
+  assert.deepEqual(
+    (await fixed.preview('2027-01-01', '2027-07-01')).map((x) => x.month),
+    ['2027-01', '2027-03', '2027-05'],
+  );
+  await assert.rejects(fixed.setState(a.id, 'active', '2027-06-02', f.revisionId), /excluído/);
+  await assert.rejects(fixed.edit(a.id, fixedInput, '2027-06-02', f.revisionId), /excluído/);
+  assert.equal(await count(db, 'fixed_expenses'), 1);
+  assert.equal(await count(db, 'fixed_expense_revisions'), 6);
+});
+
+test('C22 alterações concorrentes e data retroativa não sobrescrevem revisões', async (t) => {
+  const { fixed, db } = await fixedFixture(t);
+  const a = await fixed.create(fixedInput, '2027-01-01');
+  assert.deepEqual(
+    await fixed.edit(a.id, { ...fixedInput, name: ' Academia ' }, '2027-01-02', a.revisionId),
+    a,
+  );
+  const outcomes = await Promise.allSettled([
+    fixed.edit(a.id, { ...fixedInput, amountCents: 11000 }, '2027-02-01', a.revisionId),
+    fixed.edit(a.id, { ...fixedInput, amountCents: 13000 }, '2027-02-01', a.revisionId),
+  ]);
+  assert.deepEqual(
+    outcomes.map((x) => x.status),
+    ['fulfilled', 'rejected'],
+  );
+  const current = await fixed.get(a.id);
+  assert.equal(current.amountCents, 11000);
+  await assert.rejects(
+    fixed.edit(a.id, fixedInput, '2027-01-31', current.revisionId),
+    /data do dispositivo/,
+  );
+  assert.equal(await count(db, 'fixed_expense_revisions'), 2);
+});
+
+test('C22 SQLite protege histórico e associações mesmo em escritas diretas', async (t) => {
+  const { db, fixed } = await fixedFixture(t);
+  const a = await fixed.create(fixedInput, '2027-01-01');
+  const clone = `INSERT INTO fixed_expense_revisions
+    (fixed_expense_id,effective_from,name,amount_cents,category_id,payment_method,account_id,card_id,billing_day,start_date,end_date,notes,auto_pay,state,recorded_at)
+    SELECT fixed_expense_id,?,name,amount_cents,category_id,payment_method,account_id,card_id,?,start_date,end_date,notes,auto_pay,state,recorded_at
+    FROM fixed_expense_revisions WHERE id=?`;
+  await assert.rejects(
+    db.runAsync('UPDATE fixed_expense_revisions SET amount_cents=999 WHERE id=?', a.revisionId),
+    /imutável/,
+  );
+  await assert.rejects(
+    db.runAsync('DELETE FROM fixed_expense_revisions WHERE id=?', a.revisionId),
+    /imutável/,
+  );
+  await assert.rejects(db.runAsync('DELETE FROM fixed_expenses WHERE id=?', a.id), /FOREIGN KEY/);
+  await assert.rejects(db.runAsync(clone, '2026-12-01', 10, a.revisionId), /inválido/);
+  await assert.rejects(db.runAsync(clone, '2027-02-01', 32, a.revisionId), /CHECK constraint/);
+  await fixed.setState(a.id, 'deleted', '2027-02-01', a.revisionId);
+  await assert.rejects(db.runAsync(clone, '2027-03-01', 10, a.revisionId), /inválido/);
+  assert.equal(await count(db, 'fixed_expense_revisions'), 2);
+});
+
+test('C22 previsão em ciclos personalizados sem gerar gastos, reservas ou consumir limite', async (t) => {
+  const { db, fixed, card, session } = await fixedFixture(t);
+  const limit = new CreditLimitRepository(session);
+  const payments = new InvoicePaymentRepository(session);
+  const today = '2027-01-21';
+  await new IncomeRepository(session).saveOpening(
+    { startDate: '2027-01-01', amountCents: 300000 },
+    today,
+  );
+  await fixed.create({ ...fixedInput, autoPay: true }, today);
+  await fixed.create(
+    { ...fixedInput, name: 'Streaming', paymentMethod: 'credit', cardId: card.id, autoPay: true },
+    today,
+  );
+  await fixed.create({ ...fixedInput, name: 'Não iniciado', startDate: '2027-02-06' }, today);
+  await fixed.create({ ...fixedInput, name: 'Desativado' }, today, 'inactive');
+  const original = await limit.list();
+  const first = await fixed.preview('2027-01-20', '2027-02-20');
+  assert.equal(first.length, 2);
+  assert.ok(first.every((charge) => charge.dueDate === '2027-02-05'));
+  assert.deepEqual(await fixed.preview('2027-01-20', '2027-02-20'), first);
+  assert.deepEqual(await limit.list(), original);
+  assert.equal(await payments.cashAfterPayments(today), 300000);
+  assert.equal(await count(db, 'expenses'), 0);
+  assert.equal(await count(db, 'credit_invoices'), 0);
+  assert.equal(await count(db, 'invoice_payments'), 0);
+  assert.equal(await count(db, 'fixed_expense_revisions'), 4);
 });

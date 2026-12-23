@@ -23,6 +23,7 @@
     "src/features/expense-templates/infrastructure/expense-template-repository.ts",
     "src/features/credit-cards/infrastructure/credit-card-repository.ts",
     "src/features/credit-invoices/infrastructure/credit-invoice-repository.ts",
-    "src/features/credit-cards/infrastructure/credit-limit-repository.ts"
+    "src/features/credit-cards/infrastructure/credit-limit-repository.ts",
+    "src/features/fixed-expenses/infrastructure/fixed-expense-repository.ts"
   ]
 }

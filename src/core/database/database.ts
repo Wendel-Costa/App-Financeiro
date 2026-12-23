@@ -384,6 +384,50 @@ export const MIGRATIONS: readonly Migration[] = [
         BEGIN SELECT RAISE(ABORT,'Fatura paga'); END`,
     ],
   },
+  {
+    version: 14,
+    name: 'fixed_expense_recurrences',
+    statements: [
+      `CREATE TABLE fixed_expenses (
+        id TEXT PRIMARY KEY NOT NULL CHECK(length(id)=36),
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE fixed_expense_revisions (
+        id INTEGER PRIMARY KEY,
+        fixed_expense_id TEXT NOT NULL REFERENCES fixed_expenses(id),
+        effective_from TEXT NOT NULL CHECK(length(effective_from)=10 AND effective_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+        name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 160),
+        amount_cents INTEGER NOT NULL CHECK(typeof(amount_cents)='integer' AND amount_cents BETWEEN 1 AND 9007199254740991),
+        category_id TEXT NOT NULL REFERENCES categories(id),
+        payment_method TEXT NOT NULL CHECK(payment_method IN ('debit','credit','pix','cash','boleto')),
+        account_id TEXT REFERENCES accounts(id),
+        card_id TEXT REFERENCES credit_cards(id),
+        billing_day INTEGER NOT NULL CHECK(typeof(billing_day)='integer' AND billing_day BETWEEN 1 AND 31),
+        start_date TEXT NOT NULL CHECK(length(start_date)=10 AND start_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+        end_date TEXT CHECK(end_date IS NULL OR (length(end_date)=10 AND end_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND end_date>=start_date)),
+        notes TEXT NOT NULL DEFAULT '' CHECK(length(notes)<=500),
+        auto_pay INTEGER NOT NULL CHECK(auto_pay IN (0,1)),
+        state TEXT NOT NULL CHECK(state IN ('active','inactive','archived','deleted')),
+        recorded_at TEXT NOT NULL,
+        CHECK((payment_method='credit')=(card_id IS NOT NULL)),
+        CHECK(payment_method<>'credit' OR account_id IS NULL),
+        CHECK(payment_method IN ('cash','credit') OR account_id IS NOT NULL),
+        UNIQUE(fixed_expense_id,id)
+      )`,
+      `CREATE INDEX fixed_expense_revision_history ON fixed_expense_revisions(fixed_expense_id,id DESC)`,
+      `CREATE TRIGGER fixed_expense_revision_order BEFORE INSERT ON fixed_expense_revisions
+        WHEN EXISTS(SELECT 1 FROM fixed_expense_revisions r WHERE r.fixed_expense_id=NEW.fixed_expense_id
+          AND (r.effective_from>NEW.effective_from OR r.state='deleted'))
+        BEGIN SELECT RAISE(ABORT,'Histórico de recorrência inválido'); END`,
+      `CREATE TRIGGER fixed_expense_revision_no_update BEFORE UPDATE ON fixed_expense_revisions
+        BEGIN SELECT RAISE(ABORT,'Histórico de recorrência imutável'); END`,
+      `CREATE TRIGGER fixed_expense_revision_no_delete BEFORE DELETE ON fixed_expense_revisions
+        BEGIN SELECT RAISE(ABORT,'Histórico de recorrência imutável'); END`,
+      `CREATE VIEW current_fixed_expenses AS
+        SELECT r.*,f.created_at FROM fixed_expense_revisions r JOIN fixed_expenses f ON f.id=r.fixed_expense_id
+        WHERE r.id=(SELECT MAX(h.id) FROM fixed_expense_revisions h WHERE h.fixed_expense_id=r.fixed_expense_id)`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
