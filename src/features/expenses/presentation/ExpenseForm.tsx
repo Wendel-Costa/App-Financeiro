@@ -23,7 +23,7 @@ import { PAYMENT_LABELS, PAYMENT_METHODS } from '../domain/expense';
 import { formatExpenseAmount, parseExpenseDate, type ExpenseDraft } from '../domain/expense-form';
 
 type NamedItem = { id: string; name: string; archived: boolean };
-function Choice({
+export function Choice({
   label,
   items,
   value,

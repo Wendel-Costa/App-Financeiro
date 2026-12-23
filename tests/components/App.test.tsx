@@ -8,6 +8,15 @@ import TabLayout from '../../src/app/(tabs)/_layout';
 import HomeRoute from '../../src/app/(tabs)/index';
 import ExpensesRoute from '../../src/app/(tabs)/gastos';
 import FixedExpensesRoute from '../../src/app/(tabs)/gastos-fixos';
+import FixedEditorRoute from '../../src/app/fixo-formulario';
+import FixedOccurrenceRoute from '../../src/app/fixo-cobranca';
+import { FixedExpenseRepository } from '../../src/features/fixed-expenses/infrastructure/fixed-expense-repository';
+import { FixedOccurrenceRepository } from '../../src/features/fixed-expenses/infrastructure/fixed-occurrence-repository';
+import { type FixedExpenseRevision } from '../../src/features/fixed-expenses/domain/fixed-expense';
+import {
+  summarizeOccurrences,
+  type FixedOccurrence,
+} from '../../src/features/fixed-expenses/domain/fixed-occurrence';
 import CreditRoute from '../../src/app/(tabs)/credito';
 import InvestmentsRoute from '../../src/app/(tabs)/investimentos';
 import SettingsRoute from '../../src/app/configuracoes';
@@ -135,6 +144,9 @@ jest.mock('../../src/features/credit-invoices/infrastructure/invoice-payment-rep
     async reconcile() {
       return 0;
     }
+    async reconcileScheduled() {
+      return { created: 0, posted: 0, warnings: [], invoicesPaid: 0 };
+    }
     async cashAfterPayments() {
       return null;
     }
@@ -250,6 +262,8 @@ const routes = {
   'cartao-formulario': CardEditorRoute,
   entradas: IncomeRoute,
   'gasto-detalhes': ExpenseDetailsRoute,
+  'fixo-formulario': FixedEditorRoute,
+  'fixo-cobranca': FixedOccurrenceRoute,
   'gasto-formulario': ExpenseEditorRoute,
   'gastos-rapidos': TemplatesRoute,
   'gasto-modelo-formulario': TemplateEditorRoute,
@@ -1160,5 +1174,377 @@ describe('Visão consolidada do crédito', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Gerenciar cartões' }));
     expect(await screen.findByRole('button', { name: 'Arquivar Cartão B' })).toBeOnTheScreen();
     expect(screen).toHavePathname('/cartoes');
+  });
+});
+
+const fixedId = '00000000-0000-4000-8000-000000000011';
+function fixedExample(): FixedExpenseRevision {
+  return {
+    id: fixedId,
+    revisionId: 1,
+    effectiveFrom: todayLocal(),
+    createdAt: '',
+    recordedAt: '',
+    state: 'active',
+    name: 'Internet',
+    amountCents: 10000,
+    categoryId: expenseCategory.id,
+    paymentMethod: 'cash',
+    accountId: null,
+    cardId: null,
+    billingDay: 5,
+    startDate: todayLocal(),
+    endDate: null,
+    notes: '',
+    autoPay: false,
+  };
+}
+function occurrenceExample(): FixedOccurrence {
+  const today = todayLocal();
+  const cycle = resolveFinancialCycle(today, [{ startDay: 20, effectiveFrom: null }]);
+  return {
+    id: 1,
+    version: 2,
+    fixedExpenseId: fixedId,
+    revisionId: 1,
+    month: today.slice(0, 7),
+    dueDate: today,
+    cycleStart: cycle.start,
+    amountCents: 10000,
+    reservedCents: 10000,
+    name: 'Internet',
+    categoryId: expenseCategory.id,
+    paymentMethod: 'cash',
+    accountId: null,
+    cardId: null,
+    notes: '',
+    state: 'pending',
+    autoPay: false,
+    manualOnly: false,
+    adjusted: false,
+    reserveEnabled: true,
+    expenseId: null,
+    invoiceId: null,
+    action: null,
+    paidOn: null,
+    warning: null,
+  };
+}
+function mockFixedCycle(items: FixedOccurrence[] = [], recurring: FixedExpenseRevision[] = []) {
+  const rules = [{ startDay: 20, effectiveFrom: null }];
+  jest.spyOn(FinancialSettingsRepository.prototype, 'load').mockResolvedValue({
+    cycleRules: rules,
+    salaryRules: [],
+    automations: { autoPayInvoices: true, reserveFixedExpenses: true, autoPayFixedExpenses: false },
+  });
+  jest.spyOn(CycleRuleRepository.prototype, 'list').mockResolvedValue(rules);
+  jest.spyOn(CategoryRepository.prototype, 'list').mockResolvedValue([expenseCategory]);
+  jest.spyOn(FixedExpenseRepository.prototype, 'list').mockResolvedValue(recurring);
+  return jest
+    .spyOn(FixedOccurrenceRepository.prototype, 'listForCycle')
+    .mockImplementation(async (date, today) => ({
+      cycle: resolveFinancialCycle(date, rules),
+      items,
+      ...summarizeOccurrences(items, today),
+    }));
+}
+describe('C24 Gastos Fixos', () => {
+  it('orienta configurar ciclo e não permite cadastro sem configuração', async () => {
+    await renderRouter(routes, { initialUrl: '/gastos-fixos' });
+    expect(await screen.findByRole('button', { name: 'Configurar ciclo' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: '+ Novo fixo' })).toBeNull();
+  });
+  it('consulta previsão futura e retorna ao ciclo atual sem gravar previsão', async () => {
+    const list = mockFixedCycle();
+    const preview = jest
+      .spyOn(FixedOccurrenceRepository.prototype, 'previewForCycle')
+      .mockImplementation(async (date) => ({
+        cycle: resolveFinancialCycle(date, [{ startDay: 20, effectiveFrom: null }]),
+        charges: [],
+        plannedCents: 0,
+      }));
+    await renderRouter(routes, { initialUrl: '/gastos-fixos' });
+    expect(await screen.findByText('Salário não configurado')).toBeOnTheScreen();
+    expect(screen.getByText('Nenhuma cobrança neste filtro.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Próximo ciclo' }));
+    expect(await screen.findByText('Previsão do ciclo (sem reservas)')).toBeOnTheScreen();
+    expect(preview).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole('button', { name: 'Voltar ao ciclo atual' }));
+    expect(await screen.findByText('Previsto no ciclo')).toBeOnTheScreen();
+  });
+  it('cria recorrência em tela própria com forma de pagamento escolhida', async () => {
+    mockFixedCycle();
+    const create = jest
+      .spyOn(FixedExpenseRepository.prototype, 'create')
+      .mockResolvedValue(fixedExample());
+    await renderRouter(routes, { initialUrl: '/gastos-fixos' });
+    await fireEvent.press(await screen.findByRole('button', { name: '+ Novo fixo' }));
+    await fireEvent.changeText(await screen.findByLabelText('Nome'), 'Internet');
+    await fireEvent.changeText(screen.getByLabelText('Valor (R$)'), '100,00');
+    await fireEvent.changeText(screen.getByLabelText('Dia de cobrança (1–31)'), '5');
+    await fireEvent.press(screen.getByRole('button', { name: 'Categoria' }));
+    await fireEvent.press(screen.getByRole('button', { name: expenseCategory.name }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByText('Selecione uma forma de pagamento.')).toBeOnTheScreen();
+    expect(create).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Forma de pagamento' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Dinheiro' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(screen).toHavePathname('/gastos-fixos'));
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Internet',
+        amountCents: 10000,
+        autoPay: false,
+        paymentMethod: 'cash',
+      }),
+      todayLocal(),
+      'active',
+    );
+  });
+  it('protege descarte do formulário alterado', async () => {
+    mockFixedCycle();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await renderRouter(routes, { initialUrl: '/gastos-fixos' });
+    await fireEvent.press(await screen.findByRole('button', { name: '+ Novo fixo' }));
+    await fireEvent.changeText(await screen.findByLabelText('Nome'), 'Internet');
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(alert).toHaveBeenCalledWith(
+      'Alterações não salvas',
+      expect.any(String),
+      expect.any(Array),
+      expect.any(Object),
+    );
+    expect(screen).toHavePathname('/fixo-formulario');
+  });
+  it('edita cadastro sem alterar a cobrança diretamente', async () => {
+    const fixed = fixedExample();
+    mockFixedCycle([], [fixed]);
+    jest.spyOn(FixedExpenseRepository.prototype, 'get').mockResolvedValue(fixed);
+    const edit = jest.spyOn(FixedExpenseRepository.prototype, 'edit').mockResolvedValue(fixed);
+    await renderRouter(routes, { initialUrl: '/gastos-fixos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Recorrência de Internet' }));
+    expect(await screen.findByLabelText('Nome')).toHaveProp('value', 'Internet');
+    await fireEvent.changeText(screen.getByLabelText('Valor (R$)'), '125,00');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(screen).toHavePathname('/gastos-fixos'));
+    expect(edit).toHaveBeenCalledWith(
+      fixed.id,
+      expect.objectContaining({ amountCents: 12500 }),
+      todayLocal(),
+      fixed.revisionId,
+      'active',
+    );
+  });
+  it('confirma pagamento com versão e data e retorna à lista', async () => {
+    const item = occurrenceExample();
+    mockFixedCycle([item], [fixedExample()]);
+    jest.spyOn(FixedOccurrenceRepository.prototype, 'get').mockResolvedValue(item);
+    const pay = jest
+      .spyOn(FixedOccurrenceRepository.prototype, 'pay')
+      .mockResolvedValue({ ...item, state: 'paid', paidOn: todayLocal() });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await renderRouter(routes, { initialUrl: '/gastos-fixos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Cobrança de Internet' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Registrar pagamento' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    expect(pay).not.toHaveBeenCalled();
+    await act(async () => {
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((button) => button.text === 'Confirmar')
+        ?.onPress?.();
+    });
+    await waitFor(() => expect(screen).toHavePathname('/gastos-fixos'));
+    expect(pay).toHaveBeenCalledWith({ id: 1, version: 2 }, todayLocal(), todayLocal());
+  });
+});
+
+describe('C24 ações da cobrança', () => {
+  it.each(['Ajustar cobrança', 'Corrigir registro'] as const)(
+    'valida confirmação de %s e encaminha valor em centavos e versão',
+    async (action) => {
+      const pending = occurrenceExample();
+      const item: FixedOccurrence =
+        action === 'Corrigir registro'
+          ? { ...pending, state: 'paid', paidOn: todayLocal(), reservedCents: 0 }
+          : pending;
+      mockFixedCycle([item]);
+      jest.spyOn(FixedOccurrenceRepository.prototype, 'get').mockResolvedValue(item);
+      const adjust = jest
+        .spyOn(FixedOccurrenceRepository.prototype, 'adjust')
+        .mockResolvedValue(item);
+      const correct = jest
+        .spyOn(FixedOccurrenceRepository.prototype, 'correct')
+        .mockResolvedValue(item);
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+      await renderRouter(routes, { initialUrl: '/gastos-fixos' });
+      await fireEvent.press(await screen.findByRole('button', { name: 'Cobrança de Internet' }));
+      await fireEvent.press(await screen.findByRole('button', { name: action }));
+      await fireEvent.changeText(screen.getByLabelText('Valor (R$)'), '120,50');
+      await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+      await act(async () => {
+        alert.mock.calls
+          .at(-1)?.[2]
+          ?.find((button) => button.text === 'Confirmar')
+          ?.onPress?.();
+      });
+      await waitFor(() => expect(screen).toHavePathname('/gastos-fixos'));
+      if (action === 'Ajustar cobrança') {
+        expect(adjust).toHaveBeenCalledWith(
+          { id: 1, version: 2 },
+          12050,
+          todayLocal(),
+          todayLocal(),
+        );
+        expect(correct).not.toHaveBeenCalled();
+      } else {
+        expect(correct).toHaveBeenCalledWith(
+          { id: 1, version: 2 },
+          todayLocal(),
+          12050,
+          todayLocal(),
+        );
+        expect(adjust).not.toHaveBeenCalled();
+      }
+    },
+  );
+  it.each(['Cancelar cobrança', 'Desfazer registro'] as const)(
+    'exige confirmação para %s',
+    async (action) => {
+      const pending = occurrenceExample();
+      const item: FixedOccurrence =
+        action === 'Desfazer registro'
+          ? { ...pending, state: 'paid', paidOn: todayLocal(), reservedCents: 0 }
+          : pending;
+      mockFixedCycle([item]);
+      jest.spyOn(FixedOccurrenceRepository.prototype, 'get').mockResolvedValue(item);
+      const cancel = jest
+        .spyOn(FixedOccurrenceRepository.prototype, 'cancel')
+        .mockResolvedValue(item);
+      const undo = jest.spyOn(FixedOccurrenceRepository.prototype, 'undo').mockResolvedValue(item);
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+      await renderRouter(routes, { initialUrl: '/gastos-fixos' });
+      await fireEvent.press(await screen.findByRole('button', { name: 'Cobrança de Internet' }));
+      await fireEvent.press(await screen.findByRole('button', { name: action }));
+      expect(cancel).not.toHaveBeenCalled();
+      expect(undo).not.toHaveBeenCalled();
+      await act(async () => {
+        alert.mock.calls
+          .at(-1)?.[2]
+          ?.find((button) => button.text === 'Confirmar')
+          ?.onPress?.();
+      });
+      await waitFor(() => expect(screen).toHavePathname('/gastos-fixos'));
+      expect(action === 'Cancelar cobrança' ? cancel : undo).toHaveBeenCalledWith({
+        id: 1,
+        version: 2,
+      });
+    },
+  );
+  it('exibe erro de versão desatualizada e permite recarregar', async () => {
+    const item = occurrenceExample();
+    mockFixedCycle([item]);
+    const get = jest.spyOn(FixedOccurrenceRepository.prototype, 'get').mockResolvedValue(item);
+    jest
+      .spyOn(FixedOccurrenceRepository.prototype, 'pay')
+      .mockRejectedValue(new Error('A cobrança foi alterada. Atualize os dados.'));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await renderRouter(routes, { initialUrl: '/gastos-fixos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Cobrança de Internet' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Registrar pagamento' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    await act(async () => {
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((button) => button.text === 'Confirmar')
+        ?.onPress?.();
+    });
+    expect(
+      await screen.findByText('A cobrança foi alterada. Atualize os dados.'),
+    ).toBeOnTheScreen();
+    get.mockResolvedValue({
+      ...item,
+      state: 'paid',
+      paidOn: todayLocal(),
+      version: 3,
+      reservedCents: 0,
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Atualizar dados' }));
+    await act(async () => {
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((button) => button.text === 'Atualizar')
+        ?.onPress?.();
+    });
+    expect(await screen.findByRole('button', { name: 'Desfazer registro' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Registrar pagamento' })).toBeNull();
+  });
+});
+
+describe('C24 proteções e situação da recorrência', () => {
+  it('não apresenta correção ou reversão de compra de fatura quitada', async () => {
+    const pending = occurrenceExample();
+    const item: FixedOccurrence = {
+      ...pending,
+      state: 'paid',
+      paymentMethod: 'credit',
+      cardId: 'cartao',
+      invoiceId: 'fatura',
+      paidOn: todayLocal(),
+      reservedCents: 0,
+    };
+    mockFixedCycle([item]);
+    jest.spyOn(FixedOccurrenceRepository.prototype, 'get').mockResolvedValue(item);
+    const invoiceCycle = resolveCreditCycle(todayLocal(), {
+      closingDay: 10,
+      dueDay: 15,
+      closingInclusive: true,
+    });
+    jest.spyOn(CreditInvoiceRepository.prototype, 'get').mockResolvedValue({
+      ...invoiceCycle,
+      id: 'fatura',
+      cardId: 'cartao',
+      paidOn: invoiceCycle.closingDate,
+    });
+    await renderRouter(routes, { initialUrl: '/gastos-fixos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Cobrança de Internet' }));
+    expect(
+      await screen.findByText(
+        'Fatura quitada. Corrija ou reverta a quitação pela aba Crédito antes de editar esta compra.',
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Corrigir registro' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Desfazer registro' })).toBeNull();
+  });
+  it('arquiva com confirmação e versão esperada', async () => {
+    const item = fixedExample();
+    mockFixedCycle([], [item]);
+    jest.spyOn(FixedExpenseRepository.prototype, 'get').mockResolvedValue(item);
+    const edit = jest
+      .spyOn(FixedExpenseRepository.prototype, 'edit')
+      .mockResolvedValue({ ...item, state: 'archived' });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await renderRouter(routes, { initialUrl: '/gastos-fixos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Recorrência de Internet' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Situação' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Arquivada' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    expect(edit).not.toHaveBeenCalled();
+    await act(async () => {
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((button) => button.text === 'Confirmar')
+        ?.onPress?.();
+    });
+    await waitFor(() => expect(screen).toHavePathname('/gastos-fixos'));
+    expect(edit).toHaveBeenCalledWith(
+      item.id,
+      expect.objectContaining({ name: 'Internet' }),
+      todayLocal(),
+      item.revisionId,
+      'archived',
+    );
   });
 });

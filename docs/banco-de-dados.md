@@ -142,3 +142,10 @@ apenas para pendências fora do crédito com reserva ativada. A chave de
 configuração `fixed_expenses_auto_from` indica desde quando a opção global
 de registro automático pode confirmar cobranças. A migração não cria exemplos
 nem pagamentos. Consulte [gastos fixos](gastos-fixos.md).
+
+## C24 — interface de gastos fixos
+
+Sem nova migração. A edição de dados e situação da recorrência utiliza uma
+única transação e revisão esperada. A previsão de ciclo futuro usa leitura
+do histórico e das competências fixadas, não grava ocorrências nem pagamentos.
+As ações individuais conservam os gatilhos, transações e proteções da migração 15.

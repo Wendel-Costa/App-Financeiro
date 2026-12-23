@@ -1,11 +1,1 @@
-import { FeaturePlaceholder } from '../../shared/components';
-
-export default function FixedExpensesRoute() {
-  return (
-    <FeaturePlaceholder
-      title="Gastos Fixos"
-      description="Gerencie seus compromissos financeiros recorrentes."
-      icon="calendar-outline"
-    />
-  );
-}
+export { default } from '../../features/fixed-expenses/presentation/FixedExpensesScreen';

@@ -285,6 +285,33 @@ export class FixedOccurrenceRepository {
       return { cycle, items, ...summarizeOccurrences(items, today) };
     });
   }
+  /** Read-only future projection; a final or manually adjusted competence is not projected a second
+   * time after a billing-day change. Replaceable projections follow revisions. */
+  previewForCycle(date: string, today: string) {
+    return this.session.read(async (db) => {
+      const rules = await readRules(db);
+      const cycle = resolveFinancialCycle(date, rules);
+      if (cycle.start <= parseFinancialDate(today))
+        throw new Error('Selecione um ciclo futuro para a previsão.');
+      const existing = await db.getAllAsync<{ fixedExpenseId: string; month: string }>(
+        "SELECT fixedExpenseId, month FROM fixed_expense_schedule WHERE state IN ('paid','cancelled') OR adjusted=1 OR manualOnly=1",
+      );
+      const keys = new Set(existing.map((row) => row.fixedExpenseId + row.month));
+      const charges = (await readFixedExpenseHistories(db))
+        .flatMap((history) => planFixedExpenseCharges(history, cycle.start, cycle.endExclusive))
+        .filter((charge) => !keys.has(charge.fixedExpenseId + charge.month))
+        .sort(
+          (a, b) =>
+            a.dueDate.localeCompare(b.dueDate) || a.fixedExpenseId.localeCompare(b.fixedExpenseId),
+        );
+      return {
+        cycle,
+        charges,
+        plannedCents: sumCents(charges.map((charge) => charge.input.amountCents)),
+      };
+    });
+  }
+
   // Only real outflows plus outstanding non-credit reserves are commitments.
   // Each paid fixed expense is already part of expenses, exactly once.
   budget(today: string) {

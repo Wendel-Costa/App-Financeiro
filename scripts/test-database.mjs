@@ -2377,3 +2377,76 @@ test('C23 caso integrado de caixa, aporte simulado, reserva e pagamento de fatur
   );
   assert.deepEqual(await budget(), [210000, 0, 160000, 210000, 160000, 100000, 310000]);
 });
+
+test('C24 previsão futura é somente leitura e exclui competência já cancelada', async (t) => {
+  const { fixed, occurrences, db, options } = await occurrenceFixture(t);
+  const today = '2027-02-03';
+  await options(true, true);
+  const rec = await fixed.create({ ...monthly, autoPay: false }, '2027-01-20');
+  const current = await occurrences.listForCycle(today, today);
+  const charge = current.items.find((item) => item.fixedExpenseId === rec.id);
+  assert.ok(charge);
+  await occurrences.cancel(charge);
+  await fixed.edit(rec.id, { ...monthly, billingDay: 25 }, today, rec.revisionId);
+  const countBefore = await count(db, 'fixed_expense_occurrences');
+  const preview = await occurrences.previewForCycle('2027-02-20', today);
+  assert.ok(preview.charges.every((item) => item.month !== '2027-02'));
+  assert.equal(preview.plannedCents, 0);
+  assert.equal(await count(db, 'fixed_expense_occurrences'), countBefore);
+  assert.equal(await count(db, 'expenses'), 0);
+  assert.equal(await count(db, 'credit_invoices'), 0);
+  const next = await occurrences.previewForCycle('2027-03-20', today);
+  assert.equal(next.charges[0].dueDate, '2027-03-25');
+  assert.equal(next.plannedCents, monthly.amountCents);
+  assert.equal(await count(db, 'fixed_expense_occurrences'), countBefore);
+  await assert.rejects(occurrences.previewForCycle(today, today), /futuro/);
+});
+
+test('C24 edição de cadastro e situação grava uma única revisão e protege versão', async (t) => {
+  const { fixed, db } = await fixedFixture(t);
+  const rec = await fixed.create(monthly, '2027-01-20');
+  const edited = await fixed.edit(
+    rec.id,
+    { ...monthly, amountCents: 15000 },
+    '2027-01-21',
+    rec.revisionId,
+    'inactive',
+  );
+  assert.equal(edited.amountCents, 15000);
+  assert.equal(edited.state, 'inactive');
+  assert.equal(await count(db, 'fixed_expense_revisions'), 2);
+  await assert.rejects(
+    fixed.edit(rec.id, monthly, '2027-01-22', rec.revisionId, 'active'),
+    /alterado/,
+  );
+  const active = await fixed.edit(edited.id, edited, '2027-01-22', edited.revisionId, 'active');
+  assert.equal(active.state, 'active');
+  assert.equal((await fixed.history(rec.id)).length, 3);
+});
+
+test('C24 previsão acompanha revisão de cobrança projetada, mas respeita ajuste individual', async (t) => {
+  const { fixed, occurrences, db } = await occurrenceFixture(t);
+  const today = '2027-02-03';
+  const first = await fixed.create(monthly, '2027-01-20');
+  const second = await fixed.create({ ...monthly, name: 'Individual' }, '2027-01-20');
+  const current = await occurrences.listForCycle(today, today);
+  const adjusted = current.items.find((item) => item.fixedExpenseId === second.id);
+  assert.ok(adjusted);
+  await occurrences.adjust(adjusted, 12500, '2027-02-10', today);
+  await fixed.edit(first.id, { ...monthly, billingDay: 25 }, today, first.revisionId);
+  await fixed.edit(
+    second.id,
+    { ...monthly, name: 'Individual', billingDay: 25 },
+    today,
+    second.revisionId,
+  );
+  const before = await count(db, 'fixed_expense_occurrences');
+  const preview = await occurrences.previewForCycle('2027-02-20', today);
+  assert.deepEqual(
+    preview.charges.map((item) => item.fixedExpenseId),
+    [first.id],
+  );
+  assert.equal(preview.charges[0].dueDate, '2027-02-25');
+  assert.equal(await count(db, 'fixed_expense_occurrences'), before);
+  assert.equal(await count(db, 'expenses'), 0);
+});

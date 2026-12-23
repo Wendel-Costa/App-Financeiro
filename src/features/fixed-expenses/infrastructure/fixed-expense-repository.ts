@@ -233,15 +233,23 @@ export class FixedExpenseRepository {
     input: FixedExpenseInput,
     today: string,
     expectedRevisionId: number,
+    state?: Exclude<FixedExpenseState, 'deleted'>,
   ): Promise<FixedExpenseRevision> {
     return this.session.transaction(async (db) => {
       const previous = await readCurrent(db, id);
       const date = parseFinancialDate(today);
       requireEditable(previous, expectedRevisionId, date);
       const value = validateFixedExpense(input);
-      if (sameFixedExpense(previous, value)) return previous;
-      await checkReferences(db, value, previous);
-      return appendRevision(db, id, value, previous.state, date, new Date().toISOString());
+      const nextState = state ?? previous.state;
+      validateFixedExpenseState(nextState);
+      if (nextState === 'deleted') throw new Error('Use a ação de exclusão da recorrência.');
+      if (nextState === previous.state && sameFixedExpense(previous, value)) return previous;
+      await checkReferences(
+        db,
+        value,
+        nextState === 'active' && previous.state !== 'active' ? undefined : previous,
+      );
+      return appendRevision(db, id, value, nextState, date, new Date().toISOString());
     });
   }
 

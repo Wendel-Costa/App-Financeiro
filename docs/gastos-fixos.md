@@ -111,7 +111,7 @@ precede a quitação. A rotina não garante execução com o aplicativo fechado.
 - Desfazer cancela o gasto e mantém a cobrança em modo manual. A correção cancela
   o gasto antigo e grava o novo na mesma transação. Uma falha preserva o
   lançamento original. Compras de faturas pagas permanecem protegidas.
-- A interface de gerenciamento das ocorrências está prevista para o C24.
+- A interface de gerenciamento das ocorrências está descrita na seção C24.
   O painel consolidado e os investimentos completos seguem nas etapas próprias.
 
 ### Verificação
@@ -122,3 +122,29 @@ Cobrem migração, reabertura, execuções repetidas, permissões de automação
 pausas, correção, reversão, falha transacional, limite insuficiente e faturas.
 O cenário integrado usa uma saída de aporte sintética de R$ 1.000,00 para
 exercitar o cálculo antes da implementação do módulo de investimentos.
+
+## Interface — C24
+
+A aba abre no ciclo atual; os controles de período permitem consultar ciclos
+anteriores e previsões futuras sem materializar cobranças futuras. O total
+mensal soma somente recorrências ativas vigentes na data atual, e o percentual
+usa o salário previsto vigente nessa mesma data (não saldo recebido). Sem
+salário, não há percentual. O total do ciclo, os registros, as pendências,
+atrasos e reservas são separados. Compras no crédito aparecem como registros
+locais; não são quitação da fatura.
+
+O cadastro e a cobrança têm telas próprias. A edição com situação grava uma
+única revisão, validando as referências na reativação e a versão esperada.
+Arquivar ou excluir interrompe previsões futuras, sem apagar o histórico.
+A cobrança pode ser registrada com data, corrigida, desfeita, ajustada ou
+cancelada individualmente. A fatura quitada bloqueia correção e reversão.
+A exclusão da recorrência e as ações financeiras pedem confirmação. Campos
+alterados também exigem confirmação para sair. Erros mantêm o formulário e
+permitem nova tentativa ou recarregar dados. O ciclo e os filtros da lista
+são mantidos ao voltar. Categorias e contas podem ser criadas no formulário.
+
+A previsão futura por ciclo é de leitura: competências já canceladas,
+registradas ou fixadas manualmente não reaparecem com mudança de dia.
+As demais previsões acompanham o histórico de revisões sem consumir caixa
+ou limite antes de sua materialização. A previsão não representa reservas.
+Nenhum dado financeiro de exemplo é criado.
