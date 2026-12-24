@@ -26,6 +26,7 @@
     "src/features/credit-cards/infrastructure/credit-limit-repository.ts",
     "src/features/fixed-expenses/infrastructure/fixed-expense-repository.ts",
     "src/features/fixed-expenses/infrastructure/fixed-occurrence-repository.ts",
-    "src/features/investments/infrastructure/investment-repository.ts"
+    "src/features/investments/infrastructure/investment-repository.ts",
+    "src/features/investments/domain/investment-history.ts"
   ]
 }

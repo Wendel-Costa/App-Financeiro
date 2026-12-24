@@ -32,7 +32,7 @@ type Data = {
 };
 export default function RedemptionEditorScreen() {
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, aporteId } = useLocalSearchParams<{ id?: string; aporteId?: string }>();
   const session = useDatabase();
   const repos = useMemo(
     () => ({
@@ -71,6 +71,16 @@ export default function RedemptionEditorScreen() {
             id ? repos.investments.getRedemption(id) : Promise.resolve(null),
           ]);
           if (item?.cancelled) throw new Error('Resgate cancelado.');
+          if (
+            !id &&
+            aporteId &&
+            !overview.contributions.some(
+              (contribution) =>
+                contribution.expense.id === aporteId && contribution.remainingCents > 0,
+            )
+          ) {
+            throw new Error('O aporte selecionado não tem capital disponível.');
+          }
           const initial: Draft = item
             ? {
                 contributionId: item.contributionId,
@@ -80,7 +90,7 @@ export default function RedemptionEditorScreen() {
                 notes: item.notes,
               }
             : {
-                contributionId: null,
+                contributionId: aporteId ?? null,
                 date: formatDateBR(todayLocal()),
                 amount: '',
                 accountId: null,
@@ -112,7 +122,7 @@ export default function RedemptionEditorScreen() {
         active = false;
         refresh.current = null;
       };
-    }, [repos, id]),
+    }, [repos, id, aporteId]),
   );
   const dirty =
     (data !== null && JSON.stringify(data.draft) !== JSON.stringify(data.initial)) ||

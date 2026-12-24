@@ -1,3 +1,8 @@
+import {
+  investmentMovements,
+  summarizeInvestmentPeriod,
+  filterPortfolio,
+} from '../build/database-tests/features/investments/domain/investment-history.js';
 import { InvestmentRepository } from '../build/database-tests/features/investments/infrastructure/investment-repository.js';
 import { summarizeExpenseAmounts } from '../build/database-tests/features/expenses/domain/expense.js';
 import { FixedOccurrenceRepository } from '../build/database-tests/features/fixed-expenses/infrastructure/fixed-occurrence-repository.js';
@@ -2758,4 +2763,46 @@ test('C25 erro ao gravar aporte no crédito reverte fatura e limite', async (t) 
   assert.equal(await count(db, 'credit_invoices'), 0);
   assert.equal(await count(db, 'expenses'), 0);
   assert.equal((await new CreditLimitRepository(session).list())[0].availableCents, 100000);
+});
+
+test('C26 consulta histórico por ciclo sem alterar capital atual e exclui cancelamentos', async (t) => {
+  const { session, cycles, db } = await expenseFixture(t);
+  const investments = new InvestmentRepository(session);
+  const today = '2027-02-21';
+  const aporte = await investments.contribute({ ...contributionInput, date: '2027-02-19' }, today);
+  await investments.redeem(redemptionInput(aporte, 25000, '2027-02-20'), today);
+  const cancelled = await investments.redeem(redemptionInput(aporte, 10000, today), today);
+  await investments.cancelRedemption(cancelled.id, cancelled.version);
+  const cleared = await investments.contribute(
+    { ...contributionInput, date: today, amountCents: 5000 },
+    today,
+  );
+  await investments.redeem(redemptionInput(cleared, 5000, today), today);
+  const snapshot = await investments.overview(today);
+  const movements = investmentMovements(snapshot.contributions, snapshot.redemptions);
+  const previous = summarizeInvestmentPeriod(movements, await cycles.resolve('2027-02-19'));
+  const current = summarizeInvestmentPeriod(movements, await cycles.resolve(today));
+  assert.equal(previous.netMovementCents, 100000);
+  assert.equal(current.contributedCents, 5000);
+  assert.equal(current.redeemedCents, 30000);
+  assert.equal(current.netMovementCents, -25000);
+  assert.equal(
+    summarizeInvestmentPeriod(movements, null).netMovementCents,
+    snapshot.netCapitalCents,
+  );
+  assert.equal(snapshot.netCapitalCents, 75000);
+  assert.equal(
+    movements.some((item) => item.id === cancelled.id),
+    false,
+  );
+  assert.deepEqual(
+    filterPortfolio(snapshot.contributions, 'active').map((item) => item.expense.id),
+    [aporte.id],
+  );
+  assert.deepEqual(
+    filterPortfolio(snapshot.contributions, 'redeemed').map((item) => item.expense.id),
+    [cleared.id],
+  );
+  assert.equal(await count(db, 'investment_redemptions'), 3);
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
 });

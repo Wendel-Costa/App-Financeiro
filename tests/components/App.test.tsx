@@ -1576,11 +1576,10 @@ function redemptionExample(): Redemption {
     updatedAt: '',
   };
 }
-function mockInvestments(include = true, redeemed = false) {
+function investmentSnapshot(include = true, redeemed = false) {
   const item = investmentExample();
   const resgate = redemptionExample();
-  mockExpenseCycle(include ? [item] : []);
-  return jest.spyOn(InvestmentRepository.prototype, 'overview').mockResolvedValue({
+  return {
     contributions: include
       ? [
           {
@@ -1597,7 +1596,13 @@ function mockInvestments(include = true, redeemed = false) {
     cashCents: null,
     debtCents: 0,
     netWorthCents: null,
-  });
+  };
+}
+function mockInvestments(include = true, redeemed = false) {
+  mockExpenseCycle(include ? [investmentExample()] : []);
+  return jest
+    .spyOn(InvestmentRepository.prototype, 'overview')
+    .mockResolvedValue(investmentSnapshot(include, redeemed));
 }
 describe('C25 — aporte e resgate pela interface', () => {
   it('orienta configurar ciclo antes de aportes', async () => {
@@ -1739,5 +1744,142 @@ describe('C25 — aporte e resgate pela interface', () => {
     });
     await waitFor(() => expect(screen).toHavePathname('/investimentos'));
     expect(cancel).toHaveBeenCalledWith(item.id, item.version);
+  });
+});
+
+describe('C26 — carteira e histórico de investimentos', () => {
+  it('separa saldo atual de movimentos por ciclo e mantém os totais ao filtrar', async () => {
+    const repo = mockInvestments(true, true);
+    const snapshot = investmentSnapshot(true, true);
+    const previousDate = addDays(resolveFinancialCycle(todayLocal(), expenseRules).start, -1);
+    repo.mockResolvedValue({
+      ...snapshot,
+      contributions: snapshot.contributions.map((item) => ({
+        ...item,
+        expense: { ...item.expense, date: previousDate, paymentMethod: 'credit' },
+      })),
+    });
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    expect(await screen.findByLabelText('Variação do capital: -R$ 250,00')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Próximo ciclo' })).toBeDisabled();
+    expect(screen.getByText('R$ 750,00')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Aporte de Aporte teste' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Resgate de Aporte teste' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Aportes' }));
+    expect(screen.getByText('Nenhuma movimentação neste filtro.')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Variação do capital: -R$ 250,00')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ciclo anterior' }));
+    expect(screen.getByRole('button', { name: 'Aporte de Aporte teste' })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Aportes no período: R$ 1.000,00')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Resgates no período: R$ 0,00')).toBeOnTheScreen();
+    expect(screen.getByText(/Aporte · Crédito/)).toBeOnTheScreen();
+    expect(screen.getByText('R$ 750,00')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Voltar ao ciclo atual' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Todas' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Todo o histórico' }));
+    expect(screen.getByRole('button', { name: 'Resgate de Aporte teste' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Aporte de Aporte teste' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Próximo ciclo' })).toBeNull();
+    expect(screen.getByLabelText('Variação do capital: R$ 750,00')).toBeOnTheScreen();
+  });
+
+  it('inicia resgate pela carteira com origem explícita e retorna à mesma visão', async () => {
+    mockInvestments(true, true);
+    const redeem = jest
+      .spyOn(InvestmentRepository.prototype, 'redeem')
+      .mockResolvedValue(redemptionExample());
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Carteira' }));
+    expect(screen.getByLabelText('Saldo do aporte: R$ 750,00')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Resgatar de Aporte teste' }));
+    expect(await screen.findByText('Capital disponível: R$ 750,00')).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText('Valor (R$)'), '100,00');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(screen).toHavePathname('/investimentos'));
+    expect(
+      await screen.findByRole('button', { name: 'Resgatar de Aporte teste' }),
+    ).toBeOnTheScreen();
+    expect(redeem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        contributionId: investmentExample().id,
+        amountCents: 10000,
+      }),
+      todayLocal(),
+    );
+  });
+
+  it('mantém aportes totalmente resgatados consultáveis e bloqueia novo resgate', async () => {
+    const overview = mockInvestments(true, true);
+    const snapshot = investmentSnapshot(true, true);
+    overview.mockResolvedValue({
+      ...snapshot,
+      contributions: snapshot.contributions.map((item) => ({
+        ...item,
+        redeemedCents: 100000,
+        remainingCents: 0,
+      })),
+      redemptions: snapshot.redemptions.map((item) => ({ ...item, amountCents: 100000 })),
+      redeemedCents: 100000,
+      netCapitalCents: 0,
+    });
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    expect(await screen.findByRole('button', { name: '+ Resgate' })).toBeDisabled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Carteira' }));
+    expect(screen.getByText('Nenhum aporte com saldo.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Resgatados' }));
+    expect(screen.getByRole('button', { name: 'Aporte de Aporte teste' })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Saldo do aporte: R$ 0,00')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Resgatar de Aporte teste' })).toBeNull();
+  });
+
+  it('mostra estado vazio e permite recuperar falha de carregamento', async () => {
+    mockInvestments(false).mockRejectedValueOnce(new Error('Falha de leitura'));
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    expect(await screen.findByText('Falha de leitura')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: '+ Aporte' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Tentar novamente' }));
+    expect(await screen.findByText('Nenhuma movimentação no período.')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: '+ Resgate' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Ciclo anterior' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '+ Aporte' })).toBeEnabled();
+  });
+
+  it('revalida a origem contextual quando o formulário abre', async () => {
+    const overview = mockInvestments();
+    const snapshot = investmentSnapshot();
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Carteira' }));
+    overview.mockResolvedValue({
+      ...snapshot,
+      contributions: [],
+      netCapitalCents: 0,
+      contributedCents: 0,
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Resgatar de Aporte teste' }));
+    expect(
+      await screen.findByText('O aporte selecionado não tem capital disponível.'),
+    ).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull();
+  });
+  it('mostra mais movimentos sem mudar os totais do período', async () => {
+    const snapshot = investmentSnapshot();
+    const contributions = Array.from({ length: 31 }, (_, i) => ({
+      expense: { ...investmentExample(), id: String(i).padStart(2, '0'), name: 'Aporte ' + i },
+      remainingCents: 100000,
+      redeemedCents: 0,
+    }));
+    mockInvestments().mockResolvedValue({
+      ...snapshot,
+      contributions,
+      contributedCents: 3100000,
+      netCapitalCents: 3100000,
+    });
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    expect(await screen.findByLabelText('Aportes no período: R$ 31.000,00')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Aporte de Aporte 30' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Mostrar mais movimentações' }));
+    expect(screen.getByRole('button', { name: 'Aporte de Aporte 30' })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Aportes no período: R$ 31.000,00')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Mostrar mais movimentações' })).toBeNull();
   });
 });

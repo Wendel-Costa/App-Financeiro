@@ -1,4 +1,4 @@
-# Aportes e resgates — C25
+# Investimentos — C25/C26
 
 Um aporte é uma única movimentação de `expenses` com `kind='investment'`.
 Não existe uma cópia paralela do gasto. Tanto Gastos quanto Investimentos abrem
@@ -49,7 +49,32 @@ física de aportes ou resgates.
   consolidado fica indeterminado. Não representa cotação nem inclui bens ou
   dívidas que não foram registrados.
 
-A tela básica permite registrar/consultar aportes e resgates e corrigir/excluir
-lançamentos, sem antecipar a interface consolidada do C26, metas (C27),
-alocação (C28) ou motor único de consolidação (C29). Tudo é local e não há
-dados financeiros iniciais fictícios.
+## Interface consolidada (C26)
+
+O resumo superior mostra os valores acumulados até hoje: capital líquido,
+aportes, resgates e patrimônio líquido registrado. A ausência de saldo inicial
+não impede a consulta do capital; somente o patrimônio fica indeterminado.
+O resumo não muda ao consultar um ciclo passado.
+
+- **Histórico:** abre no ciclo atual, com datas e mês de referência conforme
+  as regras vigentes em cada data. Pode navegar até o ciclo do movimento mais
+  antigo, voltar ao atual ou consultar todo o histórico. Não há previsão
+  de movimentos futuros. Aportes (inclusive no crédito) e resgates aparecem
+  juntos, em ordem decrescente de data, com filtros por tipo. Os totais do
+  período não mudam com o filtro de tipo; a variação do capital é a diferença
+  entre aportes e resgates do período, podendo ser negativa, não rentabilidade.
+- **Carteira:** consulta o capital atual de cada aporte, com valor original,
+  total resgatado e saldo. Filtre aportes com saldo, integralmente resgatados
+  ou todos. A ação Resgatar inicia o formulário com a origem escolhida
+  explicitamente e revalida seu saldo; o serviço continua validando a operação
+  em transação. O botão geral não pré-seleciona aporte.
+- Os itens abrem as telas de detalhes/edição existentes. Ao voltar, a aba
+  recarrega o SQLite mantendo a visão, o período e o filtro selecionados.
+  Também atualiza ao voltar ao primeiro plano ou mudar a data local enquanto
+  está em foco. A lista exibe até 30 itens inicialmente e permite mostrar
+  mais, sem alterar os totais. As consultas de período apenas projetam o
+  resumo atual; não escrevem no banco.
+
+Não há nova migração, dependências, rentabilidade, metas (C27), alocação (C28)
+ou motor único de consolidação (C29). Tudo é local, sem dados financeiros
+iniciais fictícios.
