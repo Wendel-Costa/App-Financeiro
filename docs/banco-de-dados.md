@@ -149,3 +149,13 @@ Sem nova migração. A edição de dados e situação da recorrência utiliza um
 única transação e revisão esperada. A previsão de ciclo futuro usa leitura
 do histórico e das competências fixadas, não grava ocorrências nem pagamentos.
 As ações individuais conservam os gatilhos, transações e proteções da migração 15.
+
+## C25 — aportes e resgates
+
+A migração 16 cria `investment_redemptions` com FK para `expenses.id` e
+`accounts.id`, versão, datas, centavos positivos e cancelamento lógico.
+O aporte continua sendo uma única linha `expenses.kind='investment'`.
+Gatilhos protegem o vínculo, capital disponível, data de origem e histórico.
+Não são alteradas migrações anteriores nem criados registros financeiros
+automáticos. A consulta de caixa passa a incluir resgates ativos como devolução
+de capital, sem alteração da tabela `income`. Veja [investimentos](investimentos.md).

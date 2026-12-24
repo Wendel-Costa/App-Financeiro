@@ -120,8 +120,9 @@ Os testes do Jest conferem totais, atrasos, precisão e conversão de reserva
 em saída. Os testes de integração usam SQLite em arquivos temporários.
 Cobrem migração, reabertura, execuções repetidas, permissões de automação,
 pausas, correção, reversão, falha transacional, limite insuficiente e faturas.
-O cenário integrado usa uma saída de aporte sintética de R$ 1.000,00 para
-exercitar o cálculo antes da implementação do módulo de investimentos.
+No C23 o cenário integrado usava uma saída de aporte sintética de R$ 1.000,00.
+A partir do C25, o mesmo cenário registra o aporte pelo serviço de investimentos
+e conserva as verificações de caixa, reserva, fatura e disponibilidade.
 
 ## Interface — C24
 

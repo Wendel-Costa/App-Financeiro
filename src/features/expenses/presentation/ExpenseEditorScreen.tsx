@@ -23,7 +23,9 @@ import type { CreditCard } from '../../credit-cards/domain/credit-card';
 import { CreditCardRepository } from '../../credit-cards/infrastructure/credit-card-repository';
 import { CreditInvoiceRepository } from '../../credit-invoices/infrastructure/credit-invoice-repository';
 import { CycleRuleRepository } from '../../financial-cycles/infrastructure/cycle-rule-repository';
-import { canEditExpense } from '../domain/expense';
+import { canEditExpense, type ExpenseKind } from '../domain/expense';
+import { canEditContribution } from '../../investments/domain/investment';
+import { InvestmentRepository } from '../../investments/infrastructure/investment-repository';
 import {
   draftFromExpense,
   expenseFromDraft,
@@ -35,12 +37,22 @@ import { ExpenseRepository } from '../infrastructure/expense-repository';
 import { publishSavedExpenseDate } from './expense-navigation';
 import { ExpenseForm } from './ExpenseForm';
 
-type EditorData = { initial: ExpenseDraft; draft: ExpenseDraft };
+type EditorData = {
+  initial: ExpenseDraft;
+  draft: ExpenseDraft;
+  kind: ExpenseKind;
+  expectedUpdatedAt?: string;
+};
 export default function ExpenseEditorScreen() {
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, tipo, origem } = useLocalSearchParams<{
+    id?: string;
+    tipo?: string;
+    origem?: string;
+  }>();
   const session = useDatabase();
   const repo = useMemo(() => new ExpenseRepository(session), [session]);
+  const investments = useMemo(() => new InvestmentRepository(session), [session]);
   const categoryRepo = useMemo(() => new CategoryRepository(session), [session]);
   const accountRepo = useMemo(() => new AccountRepository(session), [session]);
   const cardRepo = useMemo(() => new CreditCardRepository(session), [session]);
@@ -81,16 +93,21 @@ export default function ExpenseEditorScreen() {
           if (!rules.length)
             throw new Error('Configure o ciclo financeiro antes de registrar gastos.');
           let initial = newExpenseDraft(todayLocal());
+          let kind: ExpenseKind = tipo === 'aporte' ? 'investment' : 'expense';
+          let expectedUpdatedAt: string | undefined;
           if (id !== undefined) {
             if (typeof id !== 'string' || !id) throw new Error('Gasto não encontrado.');
             const expense = await repo.get(id);
-            if (!canEditExpense(expense)) throw new Error('Gasto indisponível para edição manual.');
+            if (!canEditExpense(expense) && !canEditContribution(expense))
+              throw new Error('Movimentação indisponível para edição manual.');
+            kind = expense.kind;
+            expectedUpdatedAt = expense.updatedAt;
             if (expense.invoiceId && (await invoiceRepo.get(expense.invoiceId)).paidOn !== null)
               throw new Error('Compras de faturas pagas exigem correção do pagamento.');
             initial = draftFromExpense(expense);
           }
           if (active) {
-            setData({ initial, draft: { ...initial } });
+            setData({ initial, draft: { ...initial }, kind, expectedUpdatedAt });
             setCategories(cats);
             setAccounts(accts);
             setCards(cards);
@@ -118,6 +135,7 @@ export default function ExpenseEditorScreen() {
       limitRepo,
       cycleRepo,
       id,
+      tipo,
       revision,
     ]),
   );
@@ -130,7 +148,11 @@ export default function ExpenseEditorScreen() {
     if (locked.current || dialogOpen.current) return;
     dialogOpen.current = true;
     Alert.alert(
-      id === undefined ? 'Gasto não concluído' : 'Alterações não salvas',
+      id === undefined
+        ? data?.kind === 'investment'
+          ? 'Aporte não concluído'
+          : 'Gasto não concluído'
+        : 'Alterações não salvas',
       'Deseja sair sem salvar?',
       [
         {
@@ -156,7 +178,7 @@ export default function ExpenseEditorScreen() {
 
   function goBack() {
     if (router.canGoBack()) router.back();
-    else router.replace('/gastos');
+    else router.replace(origem === 'investimentos' ? '/investimentos' : '/gastos');
   }
   function update(patch: Partial<ExpenseDraft>) {
     if (patch.paymentMethod === 'credit' && pendingAccount) {
@@ -194,28 +216,49 @@ export default function ExpenseEditorScreen() {
     locked.current = true;
     setBusy(true);
     setError('');
+    let completed = false;
     try {
       const today = todayLocal();
-      const value = expenseFromDraft(data.draft, today);
+      const value = expenseFromDraft(data.draft, today, data.kind);
       const saved =
-        typeof id === 'string'
-          ? await repo.edit(id, value, today)
-          : await repo.create(value, today);
-      if (saved.paymentMethod !== 'credit') publishSavedExpenseDate(saved.date);
-      else if (id === undefined) publishQuickNotice(saved);
+        data.kind === 'investment'
+          ? typeof id === 'string'
+            ? await investments.editContribution(id, value, today, data.expectedUpdatedAt ?? '')
+            : await investments.contribute(value, today)
+          : typeof id === 'string'
+            ? await repo.edit(id, value, today)
+            : await repo.create(value, today);
+      if (origem !== 'investimentos') {
+        if (saved.paymentMethod !== 'credit') publishSavedExpenseDate(saved.date);
+        else if (id === undefined) publishQuickNotice(saved);
+      }
+      completed = true;
       setLeaving(true);
       disablePrevention();
       goBack();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível salvar o gasto.');
     } finally {
-      locked.current = false;
-      setBusy(false);
+      if (!completed) {
+        locked.current = false;
+        setBusy(false);
+      }
     }
   }
+  const isInvestment = data ? data.kind === 'investment' : tipo === 'aporte';
   return (
     <>
-      <Stack.Screen options={{ title: id === undefined ? 'Novo gasto' : 'Editar gasto' }} />
+      <Stack.Screen
+        options={{
+          title: isInvestment
+            ? id === undefined
+              ? 'Novo aporte'
+              : 'Editar aporte'
+            : id === undefined
+              ? 'Novo gasto'
+              : 'Editar gasto',
+        }}
+      />
       <ScreenContainer includeTopInset={false} includeBottomInset>
         {loading ? (
           <ActivityIndicator accessibilityLabel="Carregando formulário" color={colors.accent} />
@@ -231,6 +274,7 @@ export default function ExpenseEditorScreen() {
           <AppCard>
             <ExpenseForm
               draft={data.draft}
+              investment={isInvestment}
               onChange={update}
               categories={categories}
               accounts={accounts}

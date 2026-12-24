@@ -19,6 +19,8 @@ import { CategoryRepository } from '../../categories/infrastructure/category-rep
 import type { FinancialCycle } from '../../financial-cycles/domain/financial-cycle';
 import { canEditExpense, PAYMENT_LABELS, type Expense } from '../domain/expense';
 import { ExpenseRepository } from '../infrastructure/expense-repository';
+import { canEditContribution } from '../../investments/domain/investment';
+import { InvestmentRepository } from '../../investments/infrastructure/investment-repository';
 
 type Details = {
   expense: Expense;
@@ -47,9 +49,10 @@ function Field({ label, value }: { label: string; value: string }) {
 }
 export default function ExpenseDetailsScreen() {
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, origem } = useLocalSearchParams<{ id?: string; origem?: string }>();
   const session = useDatabase();
   const repo = useMemo(() => new ExpenseRepository(session), [session]);
+  const investments = useMemo(() => new InvestmentRepository(session), [session]);
   const categories = useMemo(() => new CategoryRepository(session), [session]);
   const cards = useMemo(() => new CreditCardRepository(session), [session]);
   const invoices = useMemo(() => new CreditInvoiceRepository(session), [session]);
@@ -70,11 +73,13 @@ export default function ExpenseDetailsScreen() {
     setBusy(true);
     setActionError('');
     try {
-      await repo.cancel(expense.id);
+      if (expense.kind === 'investment')
+        await investments.cancelContribution(expense.id, expense.updatedAt);
+      else await repo.cancel(expense.id);
       setBusy(false);
       disablePrevention();
       if (router.canGoBack()) router.back();
-      else router.replace('/gastos');
+      else router.replace(origem === 'investimentos' ? '/investimentos' : '/gastos');
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Não foi possível excluir o gasto.');
     } finally {
@@ -86,10 +91,12 @@ export default function ExpenseDetailsScreen() {
     if (locked.current || confirming.current) return;
     confirming.current = true;
     Alert.alert(
-      'Excluir gasto?',
-      expense.invoiceId
-        ? 'A compra será retirada da fatura e o limite será liberado.'
-        : 'O gasto será retirado do histórico e do total do ciclo.',
+      expense.kind === 'investment' ? 'Excluir aporte?' : 'Excluir gasto?',
+      expense.kind === 'investment'
+        ? 'O aporte será cancelado e deixará de compor o capital. Resgates ativos precisam ser cancelados primeiro.'
+        : expense.invoiceId
+          ? 'A compra será retirada da fatura e o limite será liberado.'
+          : 'O gasto será retirado do histórico e do total do ciclo.',
       [
         {
           text: 'Cancelar',
@@ -200,7 +207,7 @@ export default function ExpenseDetailsScreen() {
             ) : null}
             <Field
               label="Tipo"
-              value={data.expense.kind === 'expense' ? 'Gasto comum' : 'Investimento'}
+              value={data.expense.kind === 'expense' ? 'Gasto comum' : 'Aporte'}
             />
             <Field label="Origem" value={ORIGINS[data.expense.origin]} />
             {data.expense.description ? (
@@ -216,7 +223,8 @@ export default function ExpenseDetailsScreen() {
               {actionError}
             </AppText>
           ) : null}
-          {canEditExpense(data.expense) && (!data.invoice || data.invoice.paidOn === null) ? (
+          {(canEditExpense(data.expense) || canEditContribution(data.expense)) &&
+          (!data.invoice || data.invoice.paidOn === null) ? (
             <View style={styles.actions}>
               <CompactAction
                 title="Editar"
@@ -224,19 +232,29 @@ export default function ExpenseDetailsScreen() {
                 accent
                 disabled={busy}
                 onPress={() =>
-                  router.push({ pathname: '/gasto-formulario', params: { id: data.expense.id } })
-                }
-              />
-              <CompactAction
-                title="Criar modelo"
-                disabled={busy}
-                onPress={() =>
                   router.push({
-                    pathname: '/gasto-modelo-formulario',
-                    params: { expenseId: data.expense.id },
+                    pathname: '/gasto-formulario',
+                    params: {
+                      id: data.expense.id,
+                      ...(data.expense.kind === 'investment'
+                        ? { tipo: 'aporte', origem: origem ?? 'gastos' }
+                        : {}),
+                    },
                   })
                 }
               />
+              {data.expense.kind === 'expense' ? (
+                <CompactAction
+                  title="Criar modelo"
+                  disabled={busy}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/gasto-modelo-formulario',
+                      params: { expenseId: data.expense.id },
+                    })
+                  }
+                />
+              ) : null}
               <CompactAction
                 title="Excluir"
                 filled

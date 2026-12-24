@@ -8,6 +8,7 @@ import { AppCard, AppText, ScreenContainer } from '../../../shared/components';
 import { CompactAction } from '../../../shared/components/CompactAction';
 import { colors, dimensions, radius, spacing } from '../../../theme';
 import { ExpenseRepository } from '../../expenses/infrastructure/expense-repository';
+import { InvestmentRepository } from '../../investments/infrastructure/investment-repository';
 import { needsQuickForm, type ExpenseTemplate } from '../domain/expense-template';
 import { ExpenseTemplateRepository } from '../infrastructure/expense-template-repository';
 import { QuickNotice } from './QuickNotice';
@@ -54,7 +55,8 @@ export default function TemplatesScreen() {
   const [orderingId, setOrderingId] = useState<string | null>(null);
   const locked = useRef(false);
   const confirming = useRef(false);
-  const quick = useQuickActions(expenseRepo, () => setRevision((old) => old + 1));
+  const investments = useMemo(() => new InvestmentRepository(session), [session]);
+  const quick = useQuickActions(expenseRepo, () => setRevision((old) => old + 1), investments);
   const loading = loadingState || loadedRevision !== revision;
   const blocked = busy || quick.busy;
   const receiveNotice = quick.receiveNotice;

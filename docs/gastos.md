@@ -16,7 +16,7 @@ A aba Gastos consulta o total e os registros do ciclo selecionado. A lista é vi
 
 A busca considera nome, descrição, categoria, conta e forma de pagamento, sem distinguir acentos ou maiúsculas. Filtros combináveis: categoria, conta (incluindo sem conta), pagamento; ordenação por data e valor. Categorias/contas arquivadas podem ser usadas para pesquisar o histórico. Todos os filtros se restringem ao ciclo exibido. O total do ciclo continua integral; o contador mostra a quantidade encontrada. Limpar filtros restaura a consulta padrão.
 
-O C15 não alterou o esquema. O C16 acrescenta a migração 8 para [gastos rápidos](gastos-rapidos.md), sem nova dependência. O C18 acrescenta a migração 11 e o vínculo de crédito a faturas. Gastos fixos e investimentos continuam reservados às próximas etapas. Desde C19, compras no crédito aparecem exclusivamente nas faturas da aba Crédito, sem entrar na lista, total ou filtros por forma de pagamento de Gastos. Os registros anteriores continuam no banco. O pagamento integral é registrado separadamente em Crédito e gera uma única saída de caixa na data efetiva.
+O C15 não alterou o esquema. O C16 acrescenta a migração 8 para [gastos rápidos](gastos-rapidos.md), sem nova dependência. O C18 acrescenta a migração 11 e o vínculo de crédito a faturas. Gastos fixos e investimentos foram implementados nos C22–C25, conforme suas documentações. Desde C19, compras no crédito aparecem exclusivamente nas faturas da aba Crédito, sem entrar na lista, total ou filtros por forma de pagamento de Gastos. Os registros anteriores continuam no banco. O pagamento integral é registrado separadamente em Crédito e gera uma única saída de caixa na data efetiva.
 
 ## Validação no celular
 
@@ -26,3 +26,13 @@ O C15 não alterou o esquema. O C16 acrescenta a migração 8 para [gastos rápi
 4. Abra os detalhes, edite valor/data, salve e confira o histórico/ciclo. Cancele uma edição antes de salvar.
 5. Exclua um gasto, recusando a primeira confirmação; confirme a segunda e confira o total.
 6. Pesquise, combine filtros e altere a ordenação. Limpe os filtros. Navegue para um ciclo anterior e use o botão Voltar ao ciclo atual.
+
+## C25 — aportes
+
+A ação + Aporte abre o mesmo formulário de Investimentos e registra
+`kind='investment'` pelo serviço de investimentos, sem duplicar movimentações.
+O resumo mantém as saídas do ciclo fora do crédito e separa consumo de
+aportes. Aportes no crédito ficam nas faturas e em Investimentos, e não na
+lista de Gastos. Aportes não são modelos de gastos rápidos. Resgates são
+devolução de capital, registrados em Investimentos. Veja
+[investimentos](investimentos.md).

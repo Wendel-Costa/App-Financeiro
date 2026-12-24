@@ -1,3 +1,5 @@
+import { InvestmentRepository } from '../build/database-tests/features/investments/infrastructure/investment-repository.js';
+import { summarizeExpenseAmounts } from '../build/database-tests/features/expenses/domain/expense.js';
 import { FixedOccurrenceRepository } from '../build/database-tests/features/fixed-expenses/infrastructure/fixed-occurrence-repository.js';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -2306,8 +2308,8 @@ test('C23 pausar antes de um vencimento ajustado impede a cobrança automática'
   assert.equal(await count(db, 'expenses'), 0);
 });
 
-test('C23 caso integrado de caixa, aporte simulado, reserva e pagamento de fatura', async (t) => {
-  const { income, account, card, db, fixed, repo, occurrences, cycle, limits, payments } =
+test('C23/C25 caso integrado de caixa, aporte real, reserva e pagamento de fatura', async (t) => {
+  const { income, account, card, session, fixed, repo, occurrences, cycle, limits, payments } =
     await occurrenceFixture(t);
   const today = '2027-02-05';
   const date = '2027-01-20';
@@ -2325,17 +2327,18 @@ test('C23 caso integrado de caixa, aporte simulado, reserva e pagamento de fatur
     { ...sampleExpense, date, paymentMethod: 'pix', accountId: account.id, amountCents: 30000 },
     today,
   );
-  // Synthetic investment outflow only. The investment repository is planned for C25.
-  await db.runAsync(
-    `INSERT INTO expenses (id,date,name,category_id,payment_method,amount_cents,account_id,kind,origin,created_at,updated_at)
-    VALUES (?,?,?,?,'pix',100000,?,'investment','system',?,?)`,
-    '00000000-0000-4000-8000-000000000098',
-    date,
-    'Aporte',
-    sampleExpense.categoryId,
-    account.id,
-    date,
-    date,
+  const investments = new InvestmentRepository(session);
+  await investments.contribute(
+    {
+      ...sampleExpense,
+      date,
+      name: 'Aporte',
+      kind: 'investment',
+      paymentMethod: 'pix',
+      accountId: account.id,
+      amountCents: 100000,
+    },
+    today,
   );
   await fixed.create(monthly, date);
   const purchase = await repo.create(
@@ -2376,6 +2379,9 @@ test('C23 caso integrado de caixa, aporte simulado, reserva e pagamento de fatur
     today,
   );
   assert.deepEqual(await budget(), [210000, 0, 160000, 210000, 160000, 100000, 310000]);
+  const investmentOverview = await investments.overview(today);
+  assert.equal(investmentOverview.netCapitalCents, 100000);
+  assert.equal(investmentOverview.netWorthCents, 310000);
 });
 
 test('C24 previsão futura é somente leitura e exclui competência já cancelada', async (t) => {
@@ -2449,4 +2455,307 @@ test('C24 previsão acompanha revisão de cobrança projetada, mas respeita ajus
   assert.equal(preview.charges[0].dueDate, '2027-02-25');
   assert.equal(await count(db, 'fixed_expense_occurrences'), before);
   assert.equal(await count(db, 'expenses'), 0);
+});
+
+const contributionInput = {
+  ...sampleExpense,
+  name: 'Aporte teste',
+  kind: 'investment',
+  date: '2027-02-01',
+  amountCents: 100000,
+};
+const redemptionInput = (contribution, amountCents = 25000, date = '2027-02-05') => ({
+  contributionId: contribution.id,
+  amountCents,
+  date,
+  accountId: null,
+  notes: 'Devolução parcial',
+});
+test('C25 migra versão 15 preservando gastos, aporte legado e ocorrências existentes', async (t) => {
+  const connect = fixture(t);
+  const db = connect();
+  await initializeDatabase(db, MIGRATIONS.slice(0, 15));
+  const session = new DatabaseSession(db);
+  await new CycleRuleRepository(session).initialize(20);
+  const repo = new ExpenseRepository(session);
+  const expense = await repo.create(sampleExpense, sampleExpense.date);
+  const fixed = new FixedExpenseRepository(session);
+  const item = await fixed.create(
+    { ...monthly, paymentMethod: 'cash', accountId: null },
+    '2027-01-20',
+  );
+  const occurrences = new FixedOccurrenceRepository(session);
+  const before = await occurrences.listForCycle('2027-02-05', '2027-02-05');
+  const legacyId = '00000000-0000-4000-8000-000000000099';
+  await db.runAsync(
+    `INSERT INTO expenses(id,date,name,category_id,payment_method,amount_cents,description,kind,origin,created_at,updated_at)
+    VALUES (?,?,?,?,'cash',10000,'','investment','import',?,?)`,
+    legacyId,
+    '2027-02-01',
+    'Legado',
+    sampleExpense.categoryId,
+    '2027-02-01',
+    '2027-02-01',
+  );
+  await initializeDatabase(db);
+  await initializeDatabase(db);
+  assert.equal(await count(db, 'schema_migrations'), MIGRATIONS.length);
+  assert.deepEqual(await repo.get(expense.id), expense);
+  assert.deepEqual(await fixed.get(item.id), item);
+  assert.deepEqual(await occurrences.listForCycle('2027-02-05', '2027-02-05'), before);
+  assert.equal(await count(db, 'investment_redemptions'), 0);
+  const investments = new InvestmentRepository(session);
+  assert.equal((await investments.overview('2027-02-20')).netCapitalCents, 10000);
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+});
+
+test('C25 aporte a vista reduz caixa uma vez; resgate devolve capital sem criar renda', async (t) => {
+  const { session, account, repo, occurrences, income, db, payments } = await occurrenceFixture(t);
+  const investments = new InvestmentRepository(session);
+  const today = '2027-02-10';
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 300000 }, today);
+  const ordinary = await repo.create(
+    { ...sampleExpense, date: '2027-02-03', amountCents: 30000 },
+    today,
+  );
+  const aporte = await investments.contribute(
+    { ...contributionInput, paymentMethod: 'pix', accountId: account.id },
+    today,
+  );
+  const spending = await repo.listForCycle(today);
+  assert.equal(spending.totalCents, 130000);
+  assert.deepEqual(summarizeExpenseAmounts(spending.expenses), {
+    consumptionCents: 30000,
+    contributionCents: 100000,
+  });
+  const before = await investments.overview(today);
+  assert.deepEqual(
+    [before.cashCents, before.netCapitalCents, before.netWorthCents],
+    [170000, 100000, 270000],
+  );
+  const resgate = await investments.redeem(
+    { ...redemptionInput(aporte), accountId: account.id },
+    today,
+  );
+  const after = await investments.overview(today);
+  assert.deepEqual(
+    [
+      after.cashCents,
+      after.contributedCents,
+      after.redeemedCents,
+      after.netCapitalCents,
+      after.netWorthCents,
+    ],
+    [195000, 100000, 25000, 75000, 270000],
+  );
+  assert.equal(await payments.cashAfterPayments(today), 195000);
+  assert.equal((await occurrences.budget(today)).outflowsCents, 130000);
+  assert.equal(await count(db, 'expenses'), 2);
+  assert.equal(await count(db, 'income'), 0);
+  assert.equal(await count(db, 'investment_redemptions'), 1);
+  assert.equal((await repo.get(ordinary.id)).kind, 'expense');
+  await investments.cancelRedemption(resgate.id, resgate.version);
+  assert.equal((await investments.overview(today)).cashCents, 170000);
+  assert.equal((await investments.overview(today)).netCapitalCents, 100000);
+  await investments.cancelContribution(aporte.id, aporte.updatedAt);
+  assert.equal((await investments.overview(today)).netCapitalCents, 0);
+  assert.equal(await payments.cashAfterPayments(today), 270000);
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+});
+
+test('C25 limita resgates parciais concorrentes e impede alterações incompatíveis', async (t) => {
+  const { session, db, repo } = await expenseFixture(t);
+  const investments = new InvestmentRepository(session);
+  const today = '2027-02-10';
+  const aporte = await investments.contribute(contributionInput, today);
+  await assert.rejects(investments.redeem(redemptionInput(aporte, 100001), today), /excede/);
+  await assert.rejects(
+    investments.redeem(redemptionInput(aporte, 1, '2027-01-31'), today),
+    /anterior/,
+  );
+  await assert.rejects(
+    investments.redeem(redemptionInput(aporte, 1, '2027-02-11'), today),
+    /futura/,
+  );
+  const results = await Promise.allSettled([
+    investments.redeem(redemptionInput(aporte, 60000), today),
+    investments.redeem(redemptionInput(aporte, 50000), today),
+  ]);
+  assert.equal(results[0].status, 'fulfilled');
+  assert.equal(results[1].status, 'rejected');
+  const first = results[0].value;
+  const second = await investments.redeem(redemptionInput(aporte, 40000), today);
+  assert.equal((await investments.overview(today)).netCapitalCents, 0);
+  await assert.rejects(
+    investments.editRedemption(first.id, first.version, redemptionInput(aporte, 60001), today),
+    /excede/,
+  );
+  await assert.rejects(
+    investments.editContribution(
+      aporte.id,
+      { ...contributionInput, amountCents: 99999 },
+      today,
+      aporte.updatedAt,
+    ),
+    /inferior/,
+  );
+  await assert.rejects(
+    investments.editContribution(
+      aporte.id,
+      { ...contributionInput, date: '2027-02-06' },
+      today,
+      aporte.updatedAt,
+    ),
+    /posterior/,
+  );
+  await assert.rejects(
+    investments.cancelContribution(aporte.id, aporte.updatedAt),
+    /resgates ativos/,
+  );
+  await assert.rejects(repo.cancel(aporte.id), /indisponível/);
+  await assert.rejects(
+    repo.edit(aporte.id, { ...sampleExpense, date: contributionInput.date }, today),
+    /indisponível/,
+  );
+  await assert.rejects(
+    db.runAsync(
+      'UPDATE investment_redemptions SET amount_cents=60001,version=version+1 WHERE id=?',
+      first.id,
+    ),
+    /excede/,
+  );
+  await assert.rejects(
+    db.runAsync('UPDATE expenses SET amount_cents=99999 WHERE id=?', aporte.id),
+    /inferior/,
+  );
+  await assert.rejects(
+    db.runAsync('UPDATE expenses SET cancelled=1 WHERE id=?', aporte.id),
+    /resgates ativos/,
+  );
+  await assert.rejects(
+    db.runAsync("UPDATE expenses SET kind='expense' WHERE id=?", aporte.id),
+    /Tipo/,
+  );
+  await assert.rejects(
+    db.runAsync('DELETE FROM investment_redemptions WHERE id=?', second.id),
+    /protegido/,
+  );
+  const edited = await investments.editRedemption(
+    first.id,
+    first.version,
+    redemptionInput(aporte, 50000),
+    today,
+  );
+  assert.equal(edited.version, first.version + 1);
+  await assert.rejects(investments.cancelRedemption(first.id, first.version), /alterado/);
+  const newDeposit = await investments.editContribution(
+    aporte.id,
+    { ...contributionInput, amountCents: 110000 },
+    today,
+    aporte.updatedAt,
+  );
+  await assert.rejects(investments.cancelContribution(aporte.id, aporte.updatedAt), /alterado/);
+  assert.equal(newDeposit.id, aporte.id);
+  assert.equal((await investments.overview(today)).netCapitalCents, 20000);
+});
+
+test('C25 aporte no crédito usa limite, fatura, quitação única e dívida no patrimônio', async (t) => {
+  const { session, account, card, invoices, repo, db } = await creditFixture(t);
+  const today = '2027-02-10';
+  const investments = new InvestmentRepository(session);
+  const payments = new InvoicePaymentRepository(session);
+  const income = new IncomeRepository(session);
+  const limits = new CreditLimitRepository(session);
+  await income.saveOpening({ startDate: '2027-01-01', amountCents: 300000 }, today);
+  const input = {
+    ...contributionInput,
+    amountCents: 60000,
+    paymentMethod: 'credit',
+    cardId: card.id,
+  };
+  await assert.rejects(repo.create(input, today), /inválida|integração/);
+  const aporte = await investments.contribute(input, today);
+  assert.equal((await limits.list())[0].availableCents, 40000);
+  assert.equal((await repo.listForCycle(today)).totalCents, 0);
+  assert.equal((await invoices.details(aporte.invoiceId)).purchases[0].kind, 'investment');
+  assert.equal((await invoices.details(aporte.invoiceId)).totalCents, 60000);
+  await assert.rejects(investments.contribute({ ...input, amountCents: 40001 }, today), /limite/i);
+  assert.equal(await count(db, 'expenses'), 1);
+  const before = await investments.overview(today);
+  assert.deepEqual(
+    [before.cashCents, before.debtCents, before.netCapitalCents, before.netWorthCents],
+    [300000, 60000, 60000, 300000],
+  );
+  await investments.redeem(redemptionInput(aporte, 10000), today);
+  const redeemed = await investments.overview(today);
+  assert.deepEqual(
+    [redeemed.cashCents, redeemed.debtCents, redeemed.netCapitalCents, redeemed.netWorthCents],
+    [310000, 60000, 50000, 300000],
+  );
+  await payments.pay(
+    {
+      invoiceId: aporte.invoiceId,
+      accountId: account.id,
+      effectiveOn: today,
+      expectedCents: 60000,
+      previousId: null,
+    },
+    today,
+  );
+  const after = await investments.overview(today);
+  assert.deepEqual(
+    [after.cashCents, after.debtCents, after.netCapitalCents, after.netWorthCents],
+    [250000, 0, 50000, 300000],
+  );
+  assert.equal((await limits.list())[0].availableCents, 100000);
+  await assert.rejects(
+    investments.editContribution(
+      aporte.id,
+      { ...input, amountCents: 61000 },
+      today,
+      aporte.updatedAt,
+    ),
+    /pagas/,
+  );
+  assert.equal(await count(db, 'expenses'), 1);
+  assert.equal(await count(db, 'income'), 0);
+});
+
+test('C25 reabrir SQLite mantém aporte, resgate e capital; sem saldo inicial patrimônio desconhecido', async (t) => {
+  const connect = fixture(t);
+  const db = connect();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  await new CycleRuleRepository(session).initialize(20);
+  const repo = new InvestmentRepository(session);
+  const aporte = await repo.contribute(contributionInput, '2027-02-10');
+  const resgate = await repo.redeem(redemptionInput(aporte), '2027-02-10');
+  const before = await repo.overview('2027-02-10');
+  assert.equal(before.netWorthCents, null);
+  assert.equal(before.netCapitalCents, 75000);
+  await session.close();
+  const reopened = connect();
+  await initializeDatabase(reopened);
+  const other = new InvestmentRepository(new DatabaseSession(reopened));
+  assert.deepEqual(await other.overview('2027-02-10'), before);
+  assert.deepEqual(await other.getRedemption(resgate.id), resgate);
+  assert.equal((await other.overview('2027-02-04')).netCapitalCents, 100000);
+});
+
+test('C25 erro ao gravar aporte no crédito reverte fatura e limite', async (t) => {
+  const { session, card, db } = await creditFixture(t);
+  const investments = new InvestmentRepository(session);
+  await db.execAsync(
+    "CREATE TRIGGER fail_contribution BEFORE INSERT ON expenses WHEN NEW.kind='investment' BEGIN SELECT RAISE(ABORT,'falha teste'); END",
+  );
+  await assert.rejects(
+    investments.contribute(
+      { ...contributionInput, amountCents: 10000, paymentMethod: 'credit', cardId: card.id },
+      '2027-02-10',
+    ),
+    /falha teste/,
+  );
+  assert.equal(await count(db, 'credit_invoices'), 0);
+  assert.equal(await count(db, 'expenses'), 0);
+  assert.equal((await new CreditLimitRepository(session).list())[0].availableCents, 100000);
 });

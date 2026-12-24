@@ -25,6 +25,7 @@ export type CreditInvoice = CreditCycle & {
   paidOn: FinancialDate | null;
 };
 export type InvoicePurchase = {
+  kind?: 'expense' | 'investment';
   id: string;
   date: string;
   name: string;

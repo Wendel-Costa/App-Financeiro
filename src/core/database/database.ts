@@ -507,6 +507,61 @@ export const MIGRATIONS: readonly Migration[] = [
         LEFT JOIN expenses e ON e.fixed_occurrence_id=o.id AND e.cancelled=0`,
     ],
   },
+  {
+    version: 16,
+    name: 'investment_redemptions',
+    statements: [
+      `CREATE TABLE investment_redemptions (
+        id TEXT PRIMARY KEY NOT NULL CHECK(length(id)=36),
+        contribution_id TEXT NOT NULL REFERENCES expenses(id),
+        date TEXT NOT NULL CHECK(length(date)=10 AND date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+        amount_cents INTEGER NOT NULL CHECK(typeof(amount_cents)='integer' AND amount_cents BETWEEN 1 AND 9007199254740991),
+        account_id TEXT REFERENCES accounts(id),
+        notes TEXT NOT NULL DEFAULT '' CHECK(length(notes)<=500),
+        cancelled INTEGER NOT NULL DEFAULT 0 CHECK(cancelled IN (0,1)),
+        version INTEGER NOT NULL DEFAULT 1 CHECK(typeof(version)='integer' AND version BETWEEN 1 AND 9007199254740991),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      'CREATE INDEX investment_redemption_contribution ON investment_redemptions(contribution_id,cancelled,date)',
+      'CREATE INDEX investment_redemption_date ON investment_redemptions(cancelled,date)',
+      `CREATE TRIGGER investment_redemption_insert BEFORE INSERT ON investment_redemptions BEGIN
+        SELECT RAISE(ABORT,'Aporte indisponível ou data anterior ao aporte') WHERE NOT EXISTS (
+          SELECT 1 FROM expenses e WHERE e.id=NEW.contribution_id AND e.kind='investment' AND e.cancelled=0 AND e.date<=NEW.date
+        );
+        SELECT RAISE(ABORT,'Resgate excede o capital disponível') WHERE NEW.cancelled=0 AND NEW.amount_cents+(
+          SELECT COALESCE(SUM(r.amount_cents),0) FROM investment_redemptions r WHERE r.contribution_id=NEW.contribution_id AND r.cancelled=0
+        )>(SELECT amount_cents FROM expenses WHERE id=NEW.contribution_id);
+      END`,
+      `CREATE TRIGGER investment_redemption_update BEFORE UPDATE ON investment_redemptions BEGIN
+        SELECT RAISE(ABORT,'Histórico de resgate protegido') WHERE OLD.cancelled=1 OR NEW.id<>OLD.id OR NEW.contribution_id<>OLD.contribution_id
+          OR NEW.created_at<>OLD.created_at OR NEW.version<>OLD.version+1;
+        SELECT RAISE(ABORT,'Aporte indisponível ou data anterior ao aporte') WHERE NEW.cancelled=0 AND NOT EXISTS (
+          SELECT 1 FROM expenses e WHERE e.id=NEW.contribution_id AND e.kind='investment' AND e.cancelled=0 AND e.date<=NEW.date
+        );
+        SELECT RAISE(ABORT,'Resgate excede o capital disponível') WHERE NEW.cancelled=0 AND NEW.amount_cents+(
+          SELECT COALESCE(SUM(r.amount_cents),0) FROM investment_redemptions r WHERE r.contribution_id=NEW.contribution_id AND r.cancelled=0 AND r.id<>OLD.id
+        )>(SELECT amount_cents FROM expenses WHERE id=NEW.contribution_id);
+      END`,
+      `CREATE TRIGGER investment_redemption_no_delete BEFORE DELETE ON investment_redemptions
+        BEGIN SELECT RAISE(ABORT,'Histórico de resgate protegido'); END`,
+      `CREATE TRIGGER investment_contribution_update BEFORE UPDATE ON expenses
+        WHEN OLD.kind='investment' OR NEW.kind='investment' BEGIN
+        SELECT RAISE(ABORT,'Tipo de movimentação protegido') WHERE NEW.kind<>OLD.kind;
+        SELECT RAISE(ABORT,'Aporte com resgates ativos') WHERE NEW.cancelled=1 AND EXISTS(
+          SELECT 1 FROM investment_redemptions r WHERE r.contribution_id=OLD.id AND r.cancelled=0
+        );
+        SELECT RAISE(ABORT,'Valor do aporte inferior ao já resgatado') WHERE NEW.amount_cents<(
+          SELECT COALESCE(SUM(r.amount_cents),0) FROM investment_redemptions r WHERE r.contribution_id=OLD.id AND r.cancelled=0
+        );
+        SELECT RAISE(ABORT,'Data do aporte posterior a resgate') WHERE EXISTS(
+          SELECT 1 FROM investment_redemptions r WHERE r.contribution_id=OLD.id AND r.cancelled=0 AND r.date<NEW.date
+        );
+      END`,
+      `CREATE TRIGGER investment_contribution_no_delete BEFORE DELETE ON expenses WHEN OLD.kind='investment'
+        BEGIN SELECT RAISE(ABORT,'Histórico de aporte protegido'); END`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

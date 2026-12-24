@@ -1,5 +1,5 @@
 import { parseFinancialDate } from '../../../core/dates/dates';
-import { requirePositiveCents, type Cents } from '../../../core/money/money';
+import { requirePositiveCents, sumCents, type Cents } from '../../../core/money/money';
 
 export const PAYMENT_METHODS = ['debit', 'credit', 'pix', 'cash', 'boleto'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
@@ -64,7 +64,7 @@ export function validateExpense(input: ExpenseInput, today: string): ExpenseInpu
   return { ...input, date, name, description };
 }
 
-/** Only ordinary non-credit expenses can be persisted independently at this stage. */
+/** The ordinary non-credit path never bypasses the joint investment or credit service. */
 export function assertManualExpense(input: ExpenseInput): void {
   if (input.paymentMethod === 'credit')
     throw new Error('Compras no crédito exigem integração com cartão e fatura.');
@@ -77,4 +77,17 @@ export function canEditExpense(expense: Expense): boolean {
     (expense.origin === 'manual' || expense.origin === 'template') &&
     expense.kind === 'expense'
   );
+}
+
+/** Raw outgoing principal and consumption are separate; credit is listed in its own module. */
+export function summarizeExpenseAmounts(expenses: readonly Expense[]) {
+  const active = expenses.filter((item) => !item.cancelled && item.paymentMethod !== 'credit');
+  return {
+    consumptionCents: sumCents(
+      active.filter((item) => item.kind === 'expense').map((item) => item.amountCents),
+    ),
+    contributionCents: sumCents(
+      active.filter((item) => item.kind === 'investment').map((item) => item.amountCents),
+    ),
+  };
 }

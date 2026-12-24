@@ -19,6 +19,9 @@ import {
 } from '../../src/features/fixed-expenses/domain/fixed-occurrence';
 import CreditRoute from '../../src/app/(tabs)/credito';
 import InvestmentsRoute from '../../src/app/(tabs)/investimentos';
+import RedemptionRoute from '../../src/app/resgate-formulario';
+import { InvestmentRepository } from '../../src/features/investments/infrastructure/investment-repository';
+import type { Redemption } from '../../src/features/investments/domain/investment';
 import SettingsRoute from '../../src/app/configuracoes';
 import CategoriesRoute from '../../src/app/categorias';
 import AccountsRoute from '../../src/app/contas';
@@ -264,6 +267,7 @@ const routes = {
   'gasto-detalhes': ExpenseDetailsRoute,
   'fixo-formulario': FixedEditorRoute,
   'fixo-cobranca': FixedOccurrenceRoute,
+  'resgate-formulario': RedemptionRoute,
   'gasto-formulario': ExpenseEditorRoute,
   'gastos-rapidos': TemplatesRoute,
   'gasto-modelo-formulario': TemplateEditorRoute,
@@ -1546,5 +1550,194 @@ describe('C24 proteções e situação da recorrência', () => {
       item.revisionId,
       'archived',
     );
+  });
+});
+
+function investmentExample(): Expense {
+  return {
+    ...exampleExpense(),
+    id: '00000000-0000-4000-8000-000000000021',
+    name: 'Aporte teste',
+    kind: 'investment',
+    amountCents: 100000,
+  };
+}
+function redemptionExample(): Redemption {
+  return {
+    id: '00000000-0000-4000-8000-000000000022',
+    contributionId: investmentExample().id,
+    date: todayLocal(),
+    amountCents: 25000,
+    accountId: null,
+    notes: '',
+    version: 1,
+    cancelled: false,
+    createdAt: '',
+    updatedAt: '',
+  };
+}
+function mockInvestments(include = true, redeemed = false) {
+  const item = investmentExample();
+  const resgate = redemptionExample();
+  mockExpenseCycle(include ? [item] : []);
+  return jest.spyOn(InvestmentRepository.prototype, 'overview').mockResolvedValue({
+    contributions: include
+      ? [
+          {
+            expense: item,
+            remainingCents: redeemed ? 75000 : 100000,
+            redeemedCents: redeemed ? 25000 : 0,
+          },
+        ]
+      : [],
+    redemptions: include && redeemed ? [resgate] : [],
+    contributedCents: include ? 100000 : 0,
+    redeemedCents: include && redeemed ? 25000 : 0,
+    netCapitalCents: include ? (redeemed ? 75000 : 100000) : 0,
+    cashCents: null,
+    debtCents: 0,
+    netWorthCents: null,
+  });
+}
+describe('C25 — aporte e resgate pela interface', () => {
+  it('orienta configurar ciclo antes de aportes', async () => {
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    expect(await screen.findByRole('button', { name: 'Configurar ciclo' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: '+ Aporte' })).toBeNull();
+  });
+  it.each(['/gastos', '/investimentos'])(
+    'cadastro de aporte por %s usa o mesmo serviço e respeita o retorno',
+    async (path) => {
+      mockInvestments(false);
+      const aporte = investmentExample();
+      const contribute = jest
+        .spyOn(InvestmentRepository.prototype, 'contribute')
+        .mockResolvedValue(aporte);
+      const regular = jest.spyOn(ExpenseRepository.prototype, 'create');
+      await renderRouter(routes, { initialUrl: path });
+      await fireEvent.press(await screen.findByRole('button', { name: '+ Aporte' }));
+      expect(screen).toHavePathname('/gasto-formulario');
+      await fireEvent.changeText(await screen.findByLabelText('Nome do aporte'), aporte.name);
+      await fireEvent.changeText(screen.getByLabelText('Valor (R$)'), '1000,00');
+      await fireEvent.press(screen.getByRole('button', { name: 'Categoria' }));
+      await fireEvent.press(screen.getByRole('button', { name: expenseCategory.name }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+      expect(await screen.findByText('Selecione uma forma de pagamento.')).toBeOnTheScreen();
+      expect(contribute).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByRole('button', { name: 'Dinheiro' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+      await waitFor(() => expect(screen).toHavePathname(path));
+      expect(contribute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'investment',
+          name: aporte.name,
+          amountCents: 100000,
+          paymentMethod: 'cash',
+        }),
+        todayLocal(),
+      );
+      expect(regular).not.toHaveBeenCalled();
+    },
+  );
+  it('distingue consumo e aporte na lista de gastos', async () => {
+    mockExpenseCycle([exampleExpense(), investmentExample()]);
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    expect(await screen.findByText('Consumo: R$ 12,50')).toBeOnTheScreen();
+    expect(screen.getByText('Aportes: R$ 1.000,00')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Detalhes de Aporte teste' })).toBeOnTheScreen();
+  });
+  it('resgate seleciona aporte, não usa repositório de entradas e retorna à lista', async () => {
+    mockInvestments();
+    const redemption = redemptionExample();
+    const redeem = jest
+      .spyOn(InvestmentRepository.prototype, 'redeem')
+      .mockResolvedValue(redemption);
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    await fireEvent.press(await screen.findByRole('button', { name: '+ Resgate' }));
+    expect(screen).toHavePathname('/resgate-formulario');
+    await fireEvent.press(await screen.findByRole('button', { name: 'Aporte de origem' }));
+    const option = screen.getByRole('button', { name: new RegExp('Aporte teste ·') });
+    await fireEvent.press(option);
+    expect(await screen.findByText('Capital disponível: R$ 1.000,00')).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText('Valor (R$)'), '250,00');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(screen).toHavePathname('/investimentos'));
+    expect(redeem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        contributionId: redemption.contributionId,
+        amountCents: 25000,
+        date: todayLocal(),
+        accountId: null,
+      }),
+      todayLocal(),
+    );
+  });
+  it('exibe falha de resgate e protege descarte das alterações', async () => {
+    mockInvestments();
+    jest
+      .spyOn(InvestmentRepository.prototype, 'redeem')
+      .mockRejectedValue(new Error('Resgate excede o capital disponível.'));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    await fireEvent.press(await screen.findByRole('button', { name: '+ Resgate' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Aporte de origem' }));
+    await fireEvent.press(screen.getByRole('button', { name: /Aporte teste ·/ }));
+    await fireEvent.changeText(screen.getByLabelText('Valor (R$)'), '1500,00');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByText('Resgate excede o capital disponível.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(alert).toHaveBeenCalledWith(
+      'Alterações não salvas',
+      expect.any(String),
+      expect.any(Array),
+      expect.any(Object),
+    );
+    expect(screen).toHavePathname('/resgate-formulario');
+  });
+  it('edita aporte por seus detalhes sem transformar em gasto comum', async () => {
+    mockInvestments();
+    const aporte = investmentExample();
+    jest.spyOn(ExpenseRepository.prototype, 'get').mockResolvedValue(aporte);
+    jest
+      .spyOn(ExpenseRepository.prototype, 'cycleFor')
+      .mockResolvedValue(resolveFinancialCycle(todayLocal(), expenseRules));
+    const edit = jest
+      .spyOn(InvestmentRepository.prototype, 'editContribution')
+      .mockResolvedValue(aporte);
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Aporte de Aporte teste' }));
+    expect(await screen.findByText('Aporte')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Criar modelo' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Editar' }));
+    await fireEvent.changeText(await screen.findByLabelText('Valor (R$)'), '1200,00');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(screen).toHavePathname('/gasto-detalhes'));
+    expect(edit).toHaveBeenCalledWith(
+      aporte.id,
+      expect.objectContaining({ kind: 'investment', amountCents: 120000 }),
+      todayLocal(),
+      aporte.updatedAt,
+    );
+  });
+  it('exclui resgate somente depois da confirmação', async () => {
+    mockInvestments(true, true);
+    const item = redemptionExample();
+    jest.spyOn(InvestmentRepository.prototype, 'getRedemption').mockResolvedValue(item);
+    const cancel = jest
+      .spyOn(InvestmentRepository.prototype, 'cancelRedemption')
+      .mockResolvedValue();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Resgate de Aporte teste' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Excluir resgate' }));
+    expect(cancel).not.toHaveBeenCalled();
+    await act(async () => {
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((button) => button.text === 'Excluir')
+        ?.onPress?.();
+    });
+    await waitFor(() => expect(screen).toHavePathname('/investimentos'));
+    expect(cancel).toHaveBeenCalledWith(item.id, item.version);
   });
 });

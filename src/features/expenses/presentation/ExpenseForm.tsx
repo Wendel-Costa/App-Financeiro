@@ -270,6 +270,7 @@ export function DateField({
 }
 type Props = {
   draft: ExpenseDraft;
+  investment?: boolean;
   onChange: (patch: Partial<ExpenseDraft>) => void;
   categories: readonly Category[];
   accounts: readonly Account[];
@@ -286,6 +287,7 @@ type Props = {
 };
 export function ExpenseForm({
   draft,
+  investment = false,
   onChange,
   categories,
   accounts,
@@ -317,7 +319,7 @@ export function ExpenseForm({
       <View style={styles.field}>
         <AppText variant="label">Nome</AppText>
         <TextInput
-          accessibilityLabel="Nome do gasto"
+          accessibilityLabel={investment ? 'Nome do aporte' : 'Nome do gasto'}
           value={draft.name}
           onChangeText={(name) => onChange({ name })}
           editable={!busy}

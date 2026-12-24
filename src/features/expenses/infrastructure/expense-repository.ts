@@ -65,7 +65,7 @@ const convert = (row: Row): Expense => ({
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
-async function get(db: DatabaseReader, id: string): Promise<Expense> {
+export async function readExpense(db: DatabaseReader, id: string): Promise<Expense> {
   const row = await db.getFirstAsync<Row>(`${SELECT} WHERE e.id = ?`, id);
   if (!row) throw new Error('Gasto não encontrado.');
   return convert(row);
@@ -101,14 +101,16 @@ async function prepareExpense(
   db: TransactionConnection,
   input: ExpenseInput,
   old?: Expense,
+  allowInvestment = false,
 ): Promise<{ value: ExpenseInput; invoiceId: string | null }> {
   if (old?.invoiceId) await assertInvoiceUnpaid(db, old.invoiceId);
   if (input.paymentMethod !== 'credit') {
-    assertManualExpense(input);
+    if (!allowInvestment) assertManualExpense(input);
     await validateReferences(db, input, old);
     return { value: input, invoiceId: null };
   }
-  if (input.kind !== 'expense' || !input.cardId) throw new Error('Compra no crédito inválida.');
+  if ((!allowInvestment && input.kind !== 'expense') || !input.cardId)
+    throw new Error('Compra no crédito inválida.');
   const card = await readCard(db, input.cardId);
   if (card.archived) throw new Error('Selecione um cartão ativo.');
   for (const accountId of [card.accountId, card.paymentAccountId]) {
@@ -133,8 +135,9 @@ async function insertExpense(
   input: ExpenseInput,
   origin:
     'manual' | 'template' | { occurrenceId: number; action: 'manual' | 'automatic' | 'correction' },
+  allowInvestment = false,
 ): Promise<Expense> {
-  const { value, invoiceId } = await prepareExpense(db, input);
+  const { value, invoiceId } = await prepareExpense(db, input, undefined, allowInvestment);
   const generated = await db.getFirstAsync<{ id: string }>(
     `SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)),2) || '-' || substr('89ab',(random() & 3)+1,1) || substr(hex(randomblob(2)),2) || '-' || hex(randomblob(6))) AS id`,
   );
@@ -159,7 +162,7 @@ async function insertExpense(
     invoiceId,
     ...(typeof origin === 'string' ? [] : [origin.occurrenceId, origin.action]),
   );
-  return get(db, generated.id);
+  return readExpense(db, generated.id);
 }
 export function insertFixedExpense(
   db: TransactionConnection,
@@ -170,10 +173,81 @@ export function insertFixedExpense(
 ): Promise<Expense> {
   return insertExpense(db, validateExpense(input, today), { occurrenceId, action });
 }
+/** Internal write shared by ordinary purchases and the investment service. */
+async function updateExpense(
+  db: TransactionConnection,
+  old: Expense,
+  input: ExpenseInput,
+  allowInvestment = false,
+): Promise<Expense> {
+  const { value, invoiceId } = await prepareExpense(db, input, old, allowInvestment);
+  const now = new Date();
+  const priorTime = Date.parse(old.updatedAt);
+  // Optimistic token changes even when two updates occur within one millisecond.
+  const updatedAt = new Date(
+    Math.max(now.getTime(), Number.isFinite(priorTime) ? priorTime + 1 : 0),
+  ).toISOString();
+  await db.runAsync(
+    'UPDATE expenses SET date=?,name=?,category_id=?,payment_method=?,amount_cents=?,account_id=?,description=?,kind=?,updated_at=?,invoice_id=? WHERE id=?',
+    value.date,
+    value.name,
+    value.categoryId,
+    value.paymentMethod,
+    value.amountCents,
+    value.accountId,
+    value.description,
+    value.kind,
+    updatedAt,
+    invoiceId,
+    old.id,
+  );
+  return readExpense(db, old.id);
+}
+
+/** Investment-only entry points. The caller owns the transaction and redemption checks. */
+export function insertInvestmentExpense(
+  db: TransactionConnection,
+  input: ExpenseInput,
+  today: string,
+) {
+  if (input.kind !== 'investment') throw new Error('Informe um aporte.');
+  return insertExpense(db, validateExpense(input, today), 'manual', true);
+}
+export function updateInvestmentExpense(
+  db: TransactionConnection,
+  old: Expense,
+  input: ExpenseInput,
+  today: string,
+) {
+  if (old.kind !== 'investment' || input.kind !== 'investment')
+    throw new Error('Informe um aporte.');
+  return updateExpense(db, old, validateExpense(input, today), true);
+}
+export async function cancelInvestmentExpense(db: TransactionConnection, old: Expense) {
+  if (old.kind !== 'investment') throw new Error('Informe um aporte.');
+  if (old.invoiceId) await assertInvoiceUnpaid(db, old.invoiceId);
+  await db.runAsync(
+    'UPDATE expenses SET cancelled=1,updated_at=? WHERE id=?',
+    new Date().toISOString(),
+    old.id,
+  );
+}
+export async function readInvestmentExpenses(
+  db: DatabaseReader,
+  through: string,
+): Promise<Expense[]> {
+  return (
+    await db.getAllAsync<Row>(
+      `${SELECT} WHERE e.kind='investment' AND e.cancelled=0 AND e.date<=? ORDER BY e.date DESC,e.created_at DESC,e.id`,
+      through,
+    )
+  ).map(convert);
+}
+
 export class ExpenseRepository {
   constructor(private readonly session: DatabaseSession) {}
   get(id: string): Promise<Expense> {
-    return this.session.read((db) => get(db, id));
+    return this.session.read((db) => readExpense(db, id));
   }
   list(): Promise<Expense[]> {
     return this.session.read(async (db) =>
@@ -217,29 +291,14 @@ export class ExpenseRepository {
   async edit(id: string, input: ExpenseInput, today: string): Promise<Expense> {
     const validated = validateExpense(input, today);
     return this.session.transaction(async (db) => {
-      const old = await get(db, id);
+      const old = await readExpense(db, id);
       assertEditable(old);
-      const { value, invoiceId } = await prepareExpense(db, validated, old);
-      await db.runAsync(
-        'UPDATE expenses SET date=?,name=?,category_id=?,payment_method=?,amount_cents=?,account_id=?,description=?,kind=?,updated_at=?,invoice_id=? WHERE id=?',
-        value.date,
-        value.name,
-        value.categoryId,
-        value.paymentMethod,
-        value.amountCents,
-        value.accountId,
-        value.description,
-        value.kind,
-        new Date().toISOString(),
-        invoiceId,
-        id,
-      );
-      return get(db, id);
+      return updateExpense(db, old, validated);
     });
   }
   cancel(id: string): Promise<void> {
     return this.session.transaction(async (db) => {
-      const old = await get(db, id);
+      const old = await readExpense(db, id);
       if (old.cancelled) return;
       assertEditable(old);
       if (old.invoiceId) await assertInvoiceUnpaid(db, old.invoiceId);
@@ -252,7 +311,10 @@ export class ExpenseRepository {
   }
   cycleFor(id: string): Promise<FinancialCycle> {
     return this.session.read(async (db) =>
-      resolveFinancialCycle(parseFinancialDate((await get(db, id)).date), await readRules(db)),
+      resolveFinancialCycle(
+        parseFinancialDate((await readExpense(db, id)).date),
+        await readRules(db),
+      ),
     );
   }
 }

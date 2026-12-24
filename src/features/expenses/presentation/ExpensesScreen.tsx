@@ -20,7 +20,7 @@ import { QuickNotice } from '../../expense-templates/presentation/QuickNotice';
 import { useQuickActions } from '../../expense-templates/presentation/useQuickActions';
 import type { FinancialCycle } from '../../financial-cycles/domain/financial-cycle';
 import { CycleRuleRepository } from '../../financial-cycles/infrastructure/cycle-rule-repository';
-import { PAYMENT_LABELS, type Expense } from '../domain/expense';
+import { PAYMENT_LABELS, summarizeExpenseAmounts, type Expense } from '../domain/expense';
 import {
   DEFAULT_EXPENSE_FILTERS,
   filterExpenses,
@@ -28,6 +28,7 @@ import {
   type ExpenseFilters as FilterState,
 } from '../domain/expense-filters';
 import { ExpenseRepository } from '../infrastructure/expense-repository';
+import { InvestmentRepository } from '../../investments/infrastructure/investment-repository';
 import { consumeSavedExpenseDate } from './expense-navigation';
 import { ExpenseFilters } from './ExpenseFilters';
 
@@ -51,7 +52,8 @@ export default function ExpensesScreen() {
   const [revision, setRevision] = useState(0);
   const [loadedRevision, setLoadedRevision] = useState(-1);
   const [filters, setFilters] = useState<FilterState>({ ...DEFAULT_EXPENSE_FILTERS });
-  const quick = useQuickActions(repo, () => setRevision((old) => old + 1));
+  const investments = useMemo(() => new InvestmentRepository(session), [session]);
+  const quick = useQuickActions(repo, () => setRevision((old) => old + 1), investments);
   const receiveNotice = quick.receiveNotice;
   const loading = loadingState || loadedRevision !== revision;
 
@@ -121,6 +123,7 @@ export default function ExpensesScreen() {
     [snapshot, filters, categories, accounts],
   );
   const filtered = hasExpenseFilters(filters);
+  const amounts = summarizeExpenseAmounts(snapshot?.expenses ?? []);
   const header = (
     <View style={styles.header}>
       <View style={styles.row}>
@@ -137,11 +140,26 @@ export default function ExpensesScreen() {
           />
         ) : null}
       </View>
-      <CompactAction
-        title="Modelos de gastos rápidos"
-        disabled={quick.busy}
-        onPress={() => router.push('/gastos-rapidos')}
-      />
+      <View style={styles.secondaryActions}>
+        {configured && !error && !loading ? (
+          <CompactAction
+            title="+ Aporte"
+            disabled={quick.busy}
+            accent
+            onPress={() =>
+              router.push({
+                pathname: '/gasto-formulario',
+                params: { tipo: 'aporte', origem: 'gastos' },
+              })
+            }
+          />
+        ) : null}
+        <CompactAction
+          title="Modelos de gastos rápidos"
+          disabled={quick.busy}
+          onPress={() => router.push('/gastos-rapidos')}
+        />
+      </View>
       <QuickNotice
         notice={quick.notice}
         error={quick.error}
@@ -230,6 +248,16 @@ export default function ExpensesScreen() {
                 </Pressable>
               ) : null}
             </View>
+            {amounts.contributionCents > 0 ? (
+              <View style={styles.secondaryActions}>
+                <AppText variant="caption" tone="secondary">
+                  Consumo: {formatBRL(amounts.consumptionCents)}
+                </AppText>
+                <AppText variant="caption" tone="secondary">
+                  Aportes: {formatBRL(amounts.contributionCents)}
+                </AppText>
+              </View>
+            ) : null}
           </AppCard>
           <QuickFavorites
             models={models}
@@ -291,6 +319,7 @@ export default function ExpensesScreen() {
               <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
             </View>
             <AppText variant="caption" tone="secondary">
+              {item.kind === 'investment' ? 'Aporte · ' : ''}
               {formatDateBR(item.date)} ·{' '}
               {categories.find((c) => c.id === item.categoryId)?.name ?? 'Categoria indisponível'} ·{' '}
               {PAYMENT_LABELS[item.paymentMethod]}
@@ -310,6 +339,12 @@ const styles = StyleSheet.create({
   content: { padding: spacing.lg, paddingBottom: spacing.xxl },
   header: { gap: spacing.sm, marginBottom: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  secondaryActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
   grow: { flex: 1 },
   center: { textAlign: 'center' },
   current: {

@@ -118,6 +118,7 @@ export default function InvoiceDetailsScreen() {
                 </AppText>
               </View>
               <AppText variant="caption" tone="secondary">
+                {item.kind === 'investment' ? 'Aporte · ' : ''}
                 {formatDateBR(item.date)} ·{' '}
                 {categories.get(item.categoryId) ?? 'Categoria indisponível'}
               </AppText>

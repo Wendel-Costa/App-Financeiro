@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { todayLocal } from '../../../core/dates/dates';
 import type { Expense } from '../../expenses/domain/expense';
+import type { InvestmentRepository } from '../../investments/infrastructure/investment-repository';
 import type { ExpenseRepository } from '../../expenses/infrastructure/expense-repository';
 import { publishSavedExpenseDate } from '../../expenses/presentation/expense-navigation';
 import {
@@ -11,7 +12,11 @@ import {
 } from '../domain/expense-template';
 import { consumeQuickNotice } from './quick-notice';
 
-export function useQuickActions(repo: ExpenseRepository, onRefresh: () => void) {
+export function useQuickActions(
+  repo: ExpenseRepository,
+  onRefresh: () => void,
+  investments: InvestmentRepository,
+) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -64,7 +69,9 @@ export function useQuickActions(repo: ExpenseRepository, onRefresh: () => void) 
     setBusy(true);
     setError('');
     try {
-      await repo.cancel(notice.id);
+      if (notice.kind === 'investment')
+        await investments.cancelContribution(notice.id, notice.updatedAt);
+      else await repo.cancel(notice.id);
       setNotice(null);
       onRefresh();
     } catch (err) {

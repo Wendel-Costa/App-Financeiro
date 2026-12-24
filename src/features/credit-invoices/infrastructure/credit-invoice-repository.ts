@@ -136,11 +136,12 @@ export class CreditInvoiceRepository {
         purchase_id: string;
         purchase_date: string;
         purchase_name: string;
+        purchase_kind: 'expense' | 'investment';
         category_id: string;
         amount_cents: number;
       };
       const rows = await db.getAllAsync<PurchaseRow>(
-        `SELECT ${columns},e.id AS purchase_id,e.date AS purchase_date,e.name AS purchase_name,e.category_id,e.amount_cents
+        `SELECT ${columns},e.id AS purchase_id,e.date AS purchase_date,e.name AS purchase_name,e.kind AS purchase_kind,e.category_id,e.amount_cents
         FROM credit_invoices i JOIN expenses e ON e.invoice_id=i.id AND e.cancelled=0
         WHERE ${invoiceId !== null ? 'i.id=?' : cardId !== null ? 'i.card_id=?' : '1=1'} ORDER BY i.closing_date DESC,i.id,e.date DESC,e.created_at DESC,e.id`,
         ...(invoiceId !== null ? [invoiceId] : cardId !== null ? [cardId] : []),
@@ -156,6 +157,7 @@ export class CreditInvoiceRepository {
           id: row.purchase_id,
           date: row.purchase_date,
           name: row.purchase_name,
+          kind: row.purchase_kind,
           categoryId: row.category_id,
           amountCents: row.amount_cents,
         });

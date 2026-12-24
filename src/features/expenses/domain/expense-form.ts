@@ -1,6 +1,11 @@
 import { formatDateBR, parseFinancialDate } from '../../../core/dates/dates';
 import { formatBRL, parseBRL } from '../../../core/money/money';
-import { validateExpense, type ExpenseInput, type PaymentMethod } from './expense';
+import {
+  validateExpense,
+  type ExpenseInput,
+  type ExpenseKind,
+  type PaymentMethod,
+} from './expense';
 
 export type ExpenseDraft = {
   date: string;
@@ -35,7 +40,11 @@ export function formatExpenseAmount(value: string): string {
     return value;
   }
 }
-export function expenseFromDraft(draft: ExpenseDraft, today: string): ExpenseInput {
+export function expenseFromDraft(
+  draft: ExpenseDraft,
+  today: string,
+  kind: ExpenseKind = 'expense',
+): ExpenseInput {
   if (!draft.paymentMethod) throw new Error('Selecione uma forma de pagamento.');
   if (!draft.categoryId) throw new Error('Selecione uma categoria.');
   const input = validateExpense(
@@ -48,7 +57,7 @@ export function expenseFromDraft(draft: ExpenseDraft, today: string): ExpenseInp
       accountId: draft.paymentMethod === 'credit' ? null : draft.accountId,
       ...(draft.paymentMethod === 'credit' && draft.cardId ? { cardId: draft.cardId } : {}),
       description: draft.description,
-      kind: 'expense',
+      kind,
     },
     today,
   );
