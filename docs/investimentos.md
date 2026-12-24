@@ -1,4 +1,4 @@
-# Investimentos — C25/C26
+# Investimentos — C25/C26/C27
 
 Um aporte é uma única movimentação de `expenses` com `kind='investment'`.
 Não existe uma cópia paralela do gasto. Tanto Gastos quanto Investimentos abrem
@@ -75,6 +75,24 @@ O resumo não muda ao consultar um ciclo passado.
   mais, sem alterar os totais. As consultas de período apenas projetam o
   resumo atual; não escrevem no banco.
 
-Não há nova migração, dependências, rentabilidade, metas (C27), alocação (C28)
-ou motor único de consolidação (C29). Tudo é local, sem dados financeiros
-iniciais fictícios.
+## Metas financeiras (C27)
+
+A terceira visão da aba Investimentos, **Metas**, permite criar objetivos
+com nome, valor-alvo positivo em centavos, prazo civil opcional e observações.
+O prazo pode ser futuro ou passado; o aplicativo sinaliza um prazo passado
+sem presumir que a meta foi cumprida. Não há valor inicial, percentual de
+progresso ou aporte implícito. Criar uma meta não movimenta o dinheiro nem
+reserva capital. A vinculação parcial dos aportes e o progresso calculado
+serão implementados no C28.
+
+Metas ativas e arquivadas ficam em filtros separados. É possível editar,
+arquivar, reativar e excluir logicamente. Arquivamento e exclusão exigem
+confirmação; sair com alterações não salvas solicita descarte. A lista abre
+o formulário e é atualizada ao retornar, preservando o filtro. O repositório
+valida campos e a versão esperada a cada edição ou mudança de situação,
+em transação SQLite. Metas excluídas não reaparecem nas consultas usuais e
+não podem ser reativadas. A migração 17 cria somente o cadastro, sem dados
+fictícios ou alterações nos valores financeiros existentes.
+
+Não há novas dependências, rentabilidade ou alocação (C28), nem motor único
+de consolidação (C29). Tudo permanece local.

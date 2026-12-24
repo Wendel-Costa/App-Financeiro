@@ -20,6 +20,9 @@ import {
 import CreditRoute from '../../src/app/(tabs)/credito';
 import InvestmentsRoute from '../../src/app/(tabs)/investimentos';
 import RedemptionRoute from '../../src/app/resgate-formulario';
+import GoalEditorRoute from '../../src/app/meta-formulario';
+import { GoalRepository } from '../../src/features/investments/infrastructure/goal-repository';
+import type { InvestmentGoal } from '../../src/features/investments/domain/investment-goal';
 import { InvestmentRepository } from '../../src/features/investments/infrastructure/investment-repository';
 import type { Redemption } from '../../src/features/investments/domain/investment';
 import SettingsRoute from '../../src/app/configuracoes';
@@ -268,6 +271,7 @@ const routes = {
   'fixo-formulario': FixedEditorRoute,
   'fixo-cobranca': FixedOccurrenceRoute,
   'resgate-formulario': RedemptionRoute,
+  'meta-formulario': GoalEditorRoute,
   'gasto-formulario': ExpenseEditorRoute,
   'gastos-rapidos': TemplatesRoute,
   'gasto-modelo-formulario': TemplateEditorRoute,
@@ -1881,5 +1885,218 @@ describe('C26 — carteira e histórico de investimentos', () => {
     expect(screen.getByRole('button', { name: 'Aporte de Aporte 30' })).toBeOnTheScreen();
     expect(screen.getByLabelText('Aportes no período: R$ 31.000,00')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Mostrar mais movimentações' })).toBeNull();
+  });
+});
+
+function goalExample(): InvestmentGoal {
+  return {
+    id: '00000000-0000-4000-8000-000000000041',
+    name: 'Reserva teste',
+    targetCents: 500000,
+    dueDate: null,
+    notes: '',
+    state: 'active',
+    version: 1,
+    createdAt: '',
+    updatedAt: '',
+  };
+}
+function mockGoals(initial: InvestmentGoal[] = []) {
+  let items = initial;
+  const list = jest
+    .spyOn(GoalRepository.prototype, 'list')
+    .mockImplementation(async () => items.filter((item) => item.state !== 'deleted'));
+  jest.spyOn(GoalRepository.prototype, 'get').mockImplementation(async (id) => {
+    const item = items.find((goal) => goal.id === id && goal.state !== 'deleted');
+    if (!item) throw new Error('Meta não encontrada.');
+    return item;
+  });
+  const create = jest
+    .spyOn(GoalRepository.prototype, 'create')
+    .mockImplementation(async (input) => {
+      const item: InvestmentGoal = { ...goalExample(), ...input };
+      items = [...items, item];
+      return item;
+    });
+  const edit = jest
+    .spyOn(GoalRepository.prototype, 'edit')
+    .mockImplementation(async (id, version, input) => {
+      const old = items.find((item) => item.id === id);
+      if (!old || old.version !== version) throw new Error('A meta foi alterada.');
+      const item = { ...old, ...input, version: old.version + 1 };
+      items = items.map((old) => (old.id === id ? item : old));
+      return item;
+    });
+  const setState = jest
+    .spyOn(GoalRepository.prototype, 'setState')
+    .mockImplementation(async (id, version, state) => {
+      const old = items.find((item) => item.id === id);
+      if (!old || old.version !== version) throw new Error('A meta foi alterada.');
+      const item = { ...old, state, version: old.version + 1 };
+      items = items.map((old) => (old.id === id ? item : old));
+      return item;
+    });
+  return { list, create, edit, setState };
+}
+describe('C27 — metas dentro de Investimentos', () => {
+  it('cadastra valor-alvo e prazo futuro sem produzir aportes ou resgates', async () => {
+    mockInvestments();
+    const { create } = mockGoals();
+    const contribute = jest.spyOn(InvestmentRepository.prototype, 'contribute');
+    const redeem = jest.spyOn(InvestmentRepository.prototype, 'redeem');
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Metas' }));
+    expect(await screen.findByText('Nenhuma meta ativa.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: '+ Meta' }));
+    expect(screen).toHavePathname('/meta-formulario');
+    await fireEvent.changeText(await screen.findByLabelText('Nome da meta'), '  Viagem teste  ');
+    await fireEvent.changeText(screen.getByLabelText('Valor-alvo (R$)'), '0,00');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByText('O valor deve ser maior que zero.')).toBeOnTheScreen();
+    expect(create).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText('Valor-alvo (R$)'), '2500,50');
+    await fireEvent.changeText(
+      screen.getByLabelText('Prazo (opcional) (DD/MM/AAAA)'),
+      '31/12/2099',
+    );
+    await fireEvent.changeText(screen.getByLabelText('Observações (opcional)'), 'Planejamento');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(screen).toHavePathname('/investimentos'));
+    expect(await screen.findByRole('button', { name: 'Meta Viagem teste' })).toBeOnTheScreen();
+    expect(create).toHaveBeenCalledWith({
+      name: 'Viagem teste',
+      targetCents: 250050,
+      dueDate: '2099-12-31',
+      notes: 'Planejamento',
+    });
+    expect(contribute).not.toHaveBeenCalled();
+    expect(redeem).not.toHaveBeenCalled();
+  });
+
+  it('permite selecionar data futura no calendário da meta', async () => {
+    mockInvestments();
+    mockGoals();
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Metas' }));
+    await fireEvent.press(await screen.findByRole('button', { name: '+ Meta' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Abrir calendário' }));
+    expect(screen.getByRole('button', { name: 'Próximo mês' })).toBeEnabled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Próximo mês' }));
+    const date = new Date();
+    date.setDate(1);
+    date.setMonth(date.getMonth() + 1);
+    const future = todayLocal(date);
+    const formatted = future.slice(8) + '/' + future.slice(5, 7) + '/' + future.slice(0, 4);
+    expect(screen.getByRole('button', { name: formatted })).toBeEnabled();
+    await fireEvent.press(screen.getByRole('button', { name: formatted }));
+    expect(screen.getByLabelText('Prazo (opcional) (DD/MM/AAAA)')).toHaveDisplayValue(formatted);
+    await fireEvent.press(screen.getByRole('button', { name: 'Limpar prazo' }));
+    expect(screen.getByLabelText('Prazo (opcional) (DD/MM/AAAA)')).toHaveDisplayValue('');
+  });
+
+  it('edita valor e prazo, protege descarte e volta à visão Metas', async () => {
+    mockInvestments();
+    const item = { ...goalExample(), dueDate: '2099-01-01' };
+    const { edit } = mockGoals([item]);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Metas' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Meta Reserva teste' }));
+    expect(await screen.findByRole('button', { name: 'Salvar' })).toBeDisabled();
+    await fireEvent.changeText(screen.getByLabelText('Valor-alvo (R$)'), '6000,00');
+    await fireEvent.press(screen.getByRole('button', { name: 'Limpar prazo' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(alert).toHaveBeenCalledWith(
+      'Alterações não salvas',
+      expect.any(String),
+      expect.any(Array),
+      expect.any(Object),
+    );
+    await act(async () => {
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((button) => button.text === 'Continuar')
+        ?.onPress?.();
+    });
+    expect(screen).toHavePathname('/meta-formulario');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(screen).toHavePathname('/investimentos'));
+    expect(await screen.findByRole('button', { name: 'Meta Reserva teste' })).toBeOnTheScreen();
+    expect(edit).toHaveBeenCalledWith(item.id, item.version, {
+      name: item.name,
+      targetCents: 600000,
+      dueDate: null,
+      notes: '',
+    });
+  });
+
+  it('arquiva, reativa e exclui com confirmação e versão esperada', async () => {
+    mockInvestments();
+    const item = goalExample();
+    const { setState } = mockGoals([item]);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Metas' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Meta Reserva teste' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Arquivar meta' }));
+    expect(setState).not.toHaveBeenCalled();
+    await act(async () => {
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((b) => b.text === 'Arquivar')
+        ?.onPress?.();
+    });
+    expect(await screen.findByText('Nenhuma meta ativa.')).toBeOnTheScreen();
+    expect(setState).toHaveBeenCalledWith(item.id, 1, 'archived');
+    await fireEvent.press(screen.getByRole('button', { name: 'Arquivadas' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Meta Reserva teste' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Reativar meta' }));
+    expect(await screen.findByText('Nenhuma meta arquivada.')).toBeOnTheScreen();
+    expect(setState).toHaveBeenCalledWith(item.id, 2, 'active');
+    await fireEvent.press(screen.getByRole('button', { name: 'Ativas' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Meta Reserva teste' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Excluir meta' }));
+    expect(setState).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((b) => b.text === 'Excluir')
+        ?.onPress?.();
+    });
+    expect(await screen.findByText('Nenhuma meta ativa.')).toBeOnTheScreen();
+    expect(setState).toHaveBeenCalledWith(item.id, 3, 'deleted');
+  });
+
+  it('recupera falha da lista e não bloqueia carteira ou histórico', async () => {
+    mockInvestments();
+    const { list } = mockGoals([goalExample()]);
+    list.mockRejectedValueOnce(new Error('Falha ao ler metas'));
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Metas' }));
+    expect(await screen.findByText('Falha ao ler metas')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: '+ Meta' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Tentar novamente' }));
+    expect(await screen.findByRole('button', { name: 'Meta Reserva teste' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Carteira' }));
+    expect(await screen.findByRole('button', { name: 'Aporte de Aporte teste' })).toBeOnTheScreen();
+  });
+
+  it('mantém o formulário aberto se uma edição concorrente for rejeitada', async () => {
+    mockInvestments();
+    const { edit } = mockGoals([goalExample()]);
+    edit.mockRejectedValueOnce(
+      new Error('A meta foi alterada. Atualize os dados antes de continuar.'),
+    );
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Metas' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Meta Reserva teste' }));
+    await fireEvent.changeText(await screen.findByLabelText('Nome da meta'), 'Outro nome');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    expect(
+      await screen.findByText('A meta foi alterada. Atualize os dados antes de continuar.'),
+    ).toBeOnTheScreen();
+    expect(screen).toHavePathname('/meta-formulario');
+    expect(screen.getByLabelText('Nome da meta')).toHaveDisplayValue('Outro nome');
+    expect(screen.getByRole('button', { name: 'Atualizar dados' })).toBeOnTheScreen();
   });
 });

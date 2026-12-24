@@ -41,6 +41,7 @@ export default function RootLayout() {
           <Stack.Screen name="fixo-formulario" options={{ title: 'Gasto fixo' }} />
           <Stack.Screen name="fixo-cobranca" options={{ title: 'Cobrança' }} />
           <Stack.Screen name="resgate-formulario" options={{ title: 'Resgate' }} />
+          <Stack.Screen name="meta-formulario" options={{ title: 'Meta' }} />
         </Stack>
       </DatabaseProvider>
     </>

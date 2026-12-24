@@ -22,14 +22,17 @@ import {
   type PortfolioFilter,
 } from '../domain/investment-history';
 import { InvestmentRepository } from '../infrastructure/investment-repository';
+import type { GoalFilter } from '../domain/investment-goal';
+import { GoalsPanel } from './GoalsPanel';
 
 type Overview = Awaited<ReturnType<InvestmentRepository['overview']>>;
 type Snapshot = { overview: Overview; today: string; rules: readonly FinancialCycleRule[] };
-type ViewMode = 'history' | 'portfolio';
+type ViewMode = 'history' | 'portfolio' | 'goals';
 const PAGE_SIZE = 30;
 const views = [
   { id: 'history', label: 'Histórico' },
   { id: 'portfolio', label: 'Carteira' },
+  { id: 'goals', label: 'Metas' },
 ] as const;
 const movementFilters = [
   { id: 'all', label: 'Todas' },
@@ -56,6 +59,7 @@ export default function InvestmentsScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [view, setView] = useState<ViewMode>('history');
+  const [goalFilter, setGoalFilter] = useState<GoalFilter>('active');
   const [anchor, setAnchor] = useState<string | null>(null);
   const [allDates, setAllDates] = useState(false);
   const [movementFilter, setMovementFilter] = useState<MovementFilter>('all');
@@ -208,7 +212,9 @@ export default function InvestmentsScreen() {
             </AppText>
           </AppCard>
           <Options options={views} value={view} onChange={setView} />
-          {view === 'history' ? (
+          {view === 'goals' ? (
+            <GoalsPanel today={snapshot.today} filter={goalFilter} onFilter={setGoalFilter} />
+          ) : view === 'history' ? (
             <AppCard style={styles.group}>
               <View style={styles.split}>
                 <AppText variant="heading" style={styles.grow}>

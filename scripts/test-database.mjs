@@ -1,3 +1,4 @@
+import { GoalRepository } from '../build/database-tests/features/investments/infrastructure/goal-repository.js';
 import {
   investmentMovements,
   summarizeInvestmentPeriod,
@@ -2805,4 +2806,132 @@ test('C26 consulta histórico por ciclo sem alterar capital atual e exclui cance
   );
   assert.equal(await count(db, 'investment_redemptions'), 3);
   assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+});
+
+const goalInput = {
+  name: 'Meta teste',
+  targetCents: 500000,
+  dueDate: '2028-02-29',
+  notes: 'Somente teste',
+};
+test('C27 migra versão 16 sem alterar aportes, resgates, caixas ou criar metas fictícias', async (t) => {
+  const connect = fixture(t);
+  const db = connect();
+  await initializeDatabase(db, MIGRATIONS.slice(0, 16));
+  const session = new DatabaseSession(db);
+  await new CycleRuleRepository(session).initialize(20);
+  const investments = new InvestmentRepository(session);
+  const today = '2027-02-10';
+  const aporte = await investments.contribute(contributionInput, today);
+  await investments.redeem(redemptionInput(aporte), today);
+  const before = await investments.overview(today);
+  await initializeDatabase(db);
+  await initializeDatabase(db);
+  assert.equal(await count(db, 'investment_goals'), 0);
+  assert.deepEqual(await investments.overview(today), before);
+  assert.equal(await count(db, 'schema_migrations'), MIGRATIONS.length);
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+});
+
+test('C27 CRUD persistente de metas não cria despesas, renda, resgates ou altera patrimônio', async (t) => {
+  const connect = fixture(t);
+  const db = connect();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  await new CycleRuleRepository(session).initialize(20);
+  const investments = new InvestmentRepository(session);
+  const today = '2027-02-10';
+  await investments.contribute(contributionInput, today);
+  const before = await investments.overview(today);
+  const goals = new GoalRepository(session);
+  const goal = await goals.create(goalInput);
+  assert.match(goal.id, /^[0-9a-f-]{36}$/);
+  assert.equal(goal.state, 'active');
+  assert.equal(goal.version, 1);
+  const edited = await goals.edit(goal.id, goal.version, {
+    ...goalInput,
+    targetCents: 600000,
+    dueDate: null,
+  });
+  assert.equal(edited.version, 2);
+  assert.equal(edited.targetCents, 600000);
+  assert.equal(edited.dueDate, null);
+  const archived = await goals.setState(edited.id, edited.version, 'archived');
+  assert.equal(archived.state, 'archived');
+  assert.deepEqual(await goals.list(), [archived]);
+  const reopened = connect();
+  await initializeDatabase(reopened);
+  const other = new GoalRepository(new DatabaseSession(reopened));
+  const active = await other.setState(archived.id, archived.version, 'active');
+  assert.equal(active.state, 'active');
+  const deleted = await other.setState(active.id, active.version, 'deleted');
+  assert.equal(deleted.version, 5);
+  assert.deepEqual(await goals.list(), []);
+  await assert.rejects(goals.get(goal.id), /excluída/);
+  assert.equal(await count(db, 'investment_goals'), 1);
+  assert.equal(await count(db, 'expenses'), 1);
+  assert.equal(await count(db, 'income'), 0);
+  assert.equal(await count(db, 'investment_redemptions'), 0);
+  assert.deepEqual(await investments.overview(today), before);
+});
+
+test('C27 valida centavos, prazo e proteção contra versão desatualizada ou exclusão física', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const repo = new GoalRepository(new DatabaseSession(db));
+  await assert.rejects(repo.create({ ...goalInput, targetCents: 0 }), /maior que zero/);
+  await assert.rejects(repo.create({ ...goalInput, dueDate: '2027-02-29' }));
+  assert.equal(await count(db, 'investment_goals'), 0);
+  const goal = await repo.create(goalInput);
+  const outcomes = await Promise.allSettled([
+    repo.edit(goal.id, goal.version, { ...goalInput, name: 'Versão A' }),
+    repo.edit(goal.id, goal.version, { ...goalInput, name: 'Versão B' }),
+  ]);
+  assert.equal(outcomes[0].status, 'fulfilled');
+  assert.equal(outcomes[1].status, 'rejected');
+  await assert.rejects(repo.setState(goal.id, goal.version, 'archived'), /alterada/);
+  await assert.rejects(
+    db.runAsync('UPDATE investment_goals SET name=?,version=version+1 WHERE id=?', '', goal.id),
+  );
+  await assert.rejects(
+    db.runAsync(
+      'UPDATE investment_goals SET target_cents=1.5,version=version+1 WHERE id=?',
+      goal.id,
+    ),
+  );
+  await assert.rejects(
+    db.runAsync(
+      'UPDATE investment_goals SET due_date=?,version=version+1 WHERE id=?',
+      '2027-02-29',
+      goal.id,
+    ),
+  );
+  await assert.rejects(
+    db.runAsync('UPDATE investment_goals SET name=? WHERE id=?', 'Sem versão', goal.id),
+    /protegido/,
+  );
+  await assert.rejects(
+    db.runAsync('DELETE FROM investment_goals WHERE id=?', goal.id),
+    /protegido/,
+  );
+  const current = await repo.get(goal.id);
+  assert.equal(current.name, 'Versão A');
+  const deleted = await repo.setState(current.id, current.version, 'deleted');
+  await assert.rejects(repo.edit(goal.id, deleted.version, goalInput), /excluída/);
+  await assert.rejects(
+    db.runAsync("UPDATE investment_goals SET state='active',version=version+1 WHERE id=?", goal.id),
+    /protegido/,
+  );
+});
+
+test('C27 rollback preserva meta quando a alteração falha no SQLite', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const repo = new GoalRepository(new DatabaseSession(db));
+  const goal = await repo.create(goalInput);
+  await db.execAsync(
+    "CREATE TRIGGER fail_goal BEFORE UPDATE ON investment_goals BEGIN SELECT RAISE(ABORT,'falha teste'); END",
+  );
+  await assert.rejects(repo.setState(goal.id, goal.version, 'archived'), /falha teste/);
+  assert.deepEqual(await repo.get(goal.id), goal);
 });

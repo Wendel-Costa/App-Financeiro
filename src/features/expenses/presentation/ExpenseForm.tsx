@@ -145,10 +145,14 @@ export function DateField({
   value,
   onChange,
   busy,
+  label = 'Data',
+  allowFuture = false,
 }: {
   value: string;
   onChange: (date: string) => void;
   busy: boolean;
+  label?: string;
+  allowFuture?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(() => getDateParts(todayLocal()));
@@ -175,10 +179,10 @@ export function DateField({
   }
   return (
     <View style={styles.field}>
-      <AppText variant="label">Data</AppText>
+      <AppText variant="label">{label}</AppText>
       <View style={styles.row}>
         <TextInput
-          accessibilityLabel="Data (DD/MM/AAAA)"
+          accessibilityLabel={label + ' (DD/MM/AAAA)'}
           value={value}
           onChangeText={onChange}
           editable={!busy}
@@ -213,7 +217,9 @@ export function DateField({
             <CompactAction
               title="›"
               accessibilityLabel="Próximo mês"
-              disabled={busy || atPresent}
+              disabled={
+                busy || (!allowFuture && atPresent) || (month.year === 9999 && month.month === 12)
+              }
               onPress={() => move(1)}
             />
           </View>
@@ -231,7 +237,7 @@ export function DateField({
             {Array.from({ length: daysInMonth(month.year, month.month) }, (_, i) => {
               const day = makeFinancialDate(month.year, month.month, i + 1);
               const formatted = formatDateBR(day);
-              const disabled = busy || day > today;
+              const disabled = busy || (!allowFuture && day > today);
               return (
                 <Pressable
                   key={day}

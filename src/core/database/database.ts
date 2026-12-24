@@ -562,6 +562,33 @@ export const MIGRATIONS: readonly Migration[] = [
         BEGIN SELECT RAISE(ABORT,'Histórico de aporte protegido'); END`,
     ],
   },
+  {
+    version: 17,
+    name: 'investment_goals',
+    statements: [
+      `CREATE TABLE investment_goals (
+        id TEXT PRIMARY KEY NOT NULL CHECK(length(id)=36),
+        name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 1 AND 160),
+        target_cents INTEGER NOT NULL CHECK(typeof(target_cents)='integer' AND target_cents BETWEEN 1 AND 9007199254740991),
+        due_date TEXT CHECK(due_date IS NULL OR (
+          length(due_date)=10 AND due_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+          AND substr(due_date,1,4)<>'0000' AND date(due_date,'+0 days') IS NOT NULL AND date(due_date,'+0 days')=due_date
+        )),
+        notes TEXT NOT NULL DEFAULT '' CHECK(length(notes)<=500),
+        state TEXT NOT NULL DEFAULT 'active' CHECK(state IN ('active','archived','deleted')),
+        version INTEGER NOT NULL DEFAULT 1 CHECK(typeof(version)='integer' AND version BETWEEN 1 AND 9007199254740991),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      'CREATE INDEX investment_goal_state ON investment_goals(state,due_date,id)',
+      `CREATE TRIGGER investment_goal_update BEFORE UPDATE ON investment_goals BEGIN
+        SELECT RAISE(ABORT,'Histórico de meta protegido') WHERE OLD.state='deleted' OR NEW.id<>OLD.id
+          OR NEW.created_at<>OLD.created_at OR NEW.version<>OLD.version+1;
+      END`,
+      `CREATE TRIGGER investment_goal_no_delete BEFORE DELETE ON investment_goals
+        BEGIN SELECT RAISE(ABORT,'Histórico de meta protegido'); END`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

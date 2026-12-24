@@ -159,3 +159,16 @@ Gatilhos protegem o vínculo, capital disponível, data de origem e histórico.
 Não são alteradas migrações anteriores nem criados registros financeiros
 automáticos. A consulta de caixa passa a incluir resgates ativos como devolução
 de capital, sem alteração da tabela `income`. Veja [investimentos](investimentos.md).
+
+
+## Atualização C27 — versão 17
+
+A migração 17 cria `investment_goals` com identificador, nome,
+`target_cents` inteiro positivo e seguro, `due_date` civil opcional,
+observações, situação (active, archived, deleted), versão e timestamps.
+A exclusão é lógica e irreversível pela interface; gatilhos impedem a
+exclusão física, alterações em registros excluídos, troca de identidade
+e atualizações sem incremento de versão. O repositório verifica a versão
+esperada em transação, evitando sobrescritas concorrentes. Não há
+movimentação, reserva ou alocação vinculada ao cadastro nesta etapa.
+A migração preserva as tabelas anteriores e não cria metas iniciais.
