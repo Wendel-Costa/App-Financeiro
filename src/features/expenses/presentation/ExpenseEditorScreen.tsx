@@ -272,6 +272,12 @@ export default function ExpenseEditorScreen() {
         ) : null}
         {!loading && !loadError && data ? (
           <AppCard>
+            {isInvestment && id ? (
+              <AppText variant="caption" tone="secondary">
+                Reduzir o aporte pode diminuir os vínculos com metas. Aumentá-lo libera capital sem
+                criar vínculos.
+              </AppText>
+            ) : null}
             <ExpenseForm
               draft={data.draft}
               investment={isInvestment}

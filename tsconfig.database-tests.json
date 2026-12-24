@@ -28,6 +28,7 @@
     "src/features/fixed-expenses/infrastructure/fixed-occurrence-repository.ts",
     "src/features/investments/infrastructure/investment-repository.ts",
     "src/features/investments/domain/investment-history.ts",
-    "src/features/investments/infrastructure/goal-repository.ts"
+    "src/features/investments/infrastructure/goal-repository.ts",
+    "src/features/investments/infrastructure/allocation-repository.ts"
   ]
 }

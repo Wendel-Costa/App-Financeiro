@@ -203,7 +203,7 @@ export default function RedemptionEditorScreen() {
     confirming.current = true;
     Alert.alert(
       'Excluir resgate?',
-      'A entrada de caixa será revertida e o capital do aporte será restaurado.',
+      'A entrada de caixa será revertida e o capital ficará livre. Vínculos anteriores não serão restaurados automaticamente.',
       [
         {
           text: 'Cancelar',
@@ -319,7 +319,9 @@ export default function RedemptionEditorScreen() {
               onChangeText={(notes) => update({ notes })}
             />
             <AppText variant="caption" tone="secondary">
-              Devolução de capital ao caixa, não renda extra.
+              Devolução de capital ao caixa, não renda extra. O resgate usa primeiro capital sem
+              vínculo; se necessário, reduz os vínculos mais recentes. Reduzir ou excluir um resgate
+              libera capital, sem restaurar vínculos.
             </AppText>
             {error ? (
               <>

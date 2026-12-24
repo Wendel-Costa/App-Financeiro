@@ -12,6 +12,8 @@ import {
 } from '../../expenses/infrastructure/expense-repository';
 import { readRules } from '../../financial-cycles/infrastructure/cycle-rule-repository';
 import { resolveFinancialCycle } from '../../financial-cycles/domain/financial-cycle';
+import { readCurrentAllocations } from './allocation-repository';
+import { allocationTotals } from '../domain/investment-allocation';
 import {
   canEditContribution,
   contributionBalance,
@@ -189,7 +191,7 @@ export class InvestmentRepository {
       );
     });
   }
-  overview(today: string) {
+  overview(today: string, includeCurrentAllocations = false) {
     return this.session.read(async (db) => {
       const date = parseFinancialDate(today);
       const withdrawals = await redemptions(db, date);
@@ -202,9 +204,13 @@ export class InvestmentRepository {
         date,
       );
       const debtCents = sumCents(unpaid.map((row) => row.amount_cents));
+      // Historical overview is unchanged; only current-screen callers opt into current links.
+      const allocations = includeCurrentAllocations ? await readCurrentAllocations(db, date) : [];
+      if (includeCurrentAllocations) allocationTotals(summary.contributions, allocations);
       return {
         ...summary,
         redemptions: withdrawals,
+        allocations,
         cashCents: cash.cashCents,
         debtCents,
         netWorthCents: trackedNetWorth(cash.cashCents, summary.netCapitalCents, debtCents),

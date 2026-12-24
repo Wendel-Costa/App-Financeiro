@@ -1,4 +1,4 @@
-# Investimentos — C25/C26/C27
+# Investimentos — C25/C26/C27/C28
 
 Um aporte é uma única movimentação de `expenses` com `kind='investment'`.
 Não existe uma cópia paralela do gasto. Tanto Gastos quanto Investimentos abrem
@@ -80,10 +80,8 @@ O resumo não muda ao consultar um ciclo passado.
 A terceira visão da aba Investimentos, **Metas**, permite criar objetivos
 com nome, valor-alvo positivo em centavos, prazo civil opcional e observações.
 O prazo pode ser futuro ou passado; o aplicativo sinaliza um prazo passado
-sem presumir que a meta foi cumprida. Não há valor inicial, percentual de
-progresso ou aporte implícito. Criar uma meta não movimenta o dinheiro nem
-reserva capital. A vinculação parcial dos aportes e o progresso calculado
-serão implementados no C28.
+sem presumir que a meta foi cumprida. Criar uma meta não movimenta o dinheiro
+nem reserva capital. A vinculação é sempre explícita (C28).
 
 Metas ativas e arquivadas ficam em filtros separados. É possível editar,
 arquivar, reativar e excluir logicamente. Arquivamento e exclusão exigem
@@ -94,5 +92,40 @@ em transação SQLite. Metas excluídas não reaparecem nas consultas usuais e
 não podem ser reativadas. A migração 17 cria somente o cadastro, sem dados
 fictícios ou alterações nos valores financeiros existentes.
 
-Não há novas dependências, rentabilidade ou alocação (C28), nem motor único
-de consolidação (C29). Tudo permanece local.
+## Alocação de capital (C28)
+
+Na Carteira, **Alocar** abre a distribuição do aporte entre metas ativas.
+Também é possível abrir o aporte vinculado diretamente pelo cartão da meta.
+O valor informado é o capital deste aporte destinado à meta, não uma nova
+despesa. Zero ou vazio libera o vínculo. A soma das alocações por aporte
+não pode exceder o principal remanescente (aporte menos resgates ativos).
+A mesma meta pode receber capital de vários aportes. Um aporte no crédito
+continua seguindo as regras de fatura e limite; alocar não altera a dívida.
+
+As alocações são valores atuais, não movimentos históricos. O resumo
+distingue capital vinculado e sem vínculo. O progresso é derivado da soma
+dos vínculos, comparada ao valor-alvo; a barra é limitada a 100%, mas o valor
+real pode superar o alvo. Não há travamento pelo valor-alvo, pois ele é um
+objetivo, não um limite financeiro. A situação (em andamento, prazo passado
+ou concluída) é recalculada, inclusive quando o alvo muda ou o capital diminui.
+
+Política de redução: resgates e correções que diminuem o capital consomem
+primeiro a parte sem vínculo. Se insuficiente, reduzem os vínculos mais
+recentes, preservando a ordem original de criação dos vínculos no banco
+(inclusive vínculos que foram zerados e posteriormente reativados).
+Cancelar o aporte libera todos os vínculos; arquivar ou excluir a meta
+também libera seus vínculos. Aumentar um aporte, reduzir/cancelar um
+resgate ou reativar uma meta não recria vínculos: o capital volta a ficar
+sem vínculo até nova decisão explícita. Nenhum desses ajustes cria uma
+movimentação extra.
+
+A migração 18 persiste um vínculo por par aporte/meta; zero mantém a
+identidade do vínculo, sem representar alocação ativa. Não há histórico
+de versões anteriores dos valores alocados nem reconstrução de metas
+passadas. Gatilhos SQLite garantem limites e reduções atômicas, inclusive
+nas correções feitas fora do formulário de alocação. A edição de toda a
+distribuição compara a versão do conjunto, o principal e as metas ativas,
+liberando valores antes de aumentá-los na mesma transação.
+
+Não há novas dependências, rentabilidade ou motor único de consolidação
+(C29). Tudo permanece local.

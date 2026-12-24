@@ -21,6 +21,12 @@ import CreditRoute from '../../src/app/(tabs)/credito';
 import InvestmentsRoute from '../../src/app/(tabs)/investimentos';
 import RedemptionRoute from '../../src/app/resgate-formulario';
 import GoalEditorRoute from '../../src/app/meta-formulario';
+import AllocationRoute from '../../src/app/alocacao-formulario';
+import { AllocationRepository } from '../../src/features/investments/infrastructure/allocation-repository';
+import type {
+  AllocationEditorData,
+  InvestmentAllocation,
+} from '../../src/features/investments/domain/investment-allocation';
 import { GoalRepository } from '../../src/features/investments/infrastructure/goal-repository';
 import type { InvestmentGoal } from '../../src/features/investments/domain/investment-goal';
 import { InvestmentRepository } from '../../src/features/investments/infrastructure/investment-repository';
@@ -272,6 +278,7 @@ const routes = {
   'fixo-cobranca': FixedOccurrenceRoute,
   'resgate-formulario': RedemptionRoute,
   'meta-formulario': GoalEditorRoute,
+  'alocacao-formulario': AllocationRoute,
   'gasto-formulario': ExpenseEditorRoute,
   'gastos-rapidos': TemplatesRoute,
   'gasto-modelo-formulario': TemplateEditorRoute,
@@ -1594,6 +1601,7 @@ function investmentSnapshot(include = true, redeemed = false) {
         ]
       : [],
     redemptions: include && redeemed ? [resgate] : [],
+    allocations: [] as InvestmentAllocation[],
     contributedCents: include ? 100000 : 0,
     redeemedCents: include && redeemed ? 25000 : 0,
     netCapitalCents: include ? (redeemed ? 75000 : 100000) : 0,
@@ -1766,7 +1774,7 @@ describe('C26 — carteira e histórico de investimentos', () => {
     await renderRouter(routes, { initialUrl: '/investimentos' });
     expect(await screen.findByLabelText('Variação do capital: -R$ 250,00')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Próximo ciclo' })).toBeDisabled();
-    expect(screen.getByText('R$ 750,00')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Capital líquido atual: R$ 750,00')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Aporte de Aporte teste' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Resgate de Aporte teste' })).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Aportes' }));
@@ -1777,7 +1785,7 @@ describe('C26 — carteira e histórico de investimentos', () => {
     expect(screen.getByLabelText('Aportes no período: R$ 1.000,00')).toBeOnTheScreen();
     expect(screen.getByLabelText('Resgates no período: R$ 0,00')).toBeOnTheScreen();
     expect(screen.getByText(/Aporte · Crédito/)).toBeOnTheScreen();
-    expect(screen.getByText('R$ 750,00')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Capital líquido atual: R$ 750,00')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Voltar ao ciclo atual' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Todas' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Todo o histórico' }));
@@ -2098,5 +2106,192 @@ describe('C27 — metas dentro de Investimentos', () => {
     expect(screen).toHavePathname('/meta-formulario');
     expect(screen.getByLabelText('Nome da meta')).toHaveDisplayValue('Outro nome');
     expect(screen.getByRole('button', { name: 'Atualizar dados' })).toBeOnTheScreen();
+  });
+});
+
+function allocationGoalExamples(): InvestmentGoal[] {
+  return [
+    { ...goalExample(), name: 'Reserva teste', targetCents: 60000 },
+    {
+      ...goalExample(),
+      id: '00000000-0000-4000-8000-000000000042',
+      name: 'Viagem teste',
+      targetCents: 50000,
+    },
+  ];
+}
+function allocationEditorExample(
+  goals = allocationGoalExamples(),
+  links: InvestmentAllocation[] = [],
+): AllocationEditorData {
+  return {
+    contributionId: investmentExample().id,
+    name: investmentExample().name,
+    date: todayLocal(),
+    capacityCents: 100000,
+    goals,
+    allocations: links,
+    token: 'token-inicial',
+  };
+}
+describe('C28 — alocação de capital nas metas', () => {
+  it('distribui parte de um aporte entre metas, bloqueia excesso e atualiza carteira e progresso', async () => {
+    const overview = mockInvestments();
+    const goals = allocationGoalExamples();
+    mockGoals(goals);
+    const data = allocationEditorExample(goals);
+    const editor = jest.spyOn(AllocationRepository.prototype, 'editor').mockResolvedValue(data);
+    const replace = jest
+      .spyOn(AllocationRepository.prototype, 'replace')
+      .mockImplementation(async (id, _today, _token, entries) => {
+        const links = entries
+          .filter((entry) => entry.amountCents > 0)
+          .map((entry, i) => ({ ...entry, id: i + 1, contributionId: id, version: 1 }));
+        overview.mockResolvedValue({ ...investmentSnapshot(), allocations: links });
+        const after = { ...data, allocations: links, token: 'token-novo' };
+        editor.mockResolvedValue(after);
+        return after;
+      });
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Carteira' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Alocar Aporte teste' }));
+    expect(screen).toHavePathname('/alocacao-formulario');
+    await fireEvent.changeText(
+      await screen.findByLabelText('Alocação para Reserva teste'),
+      '700,00',
+    );
+    await fireEvent.changeText(screen.getByLabelText('Alocação para Viagem teste'), '400,00');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByText('Alocação excede o capital disponível.')).toBeOnTheScreen();
+    expect(replace).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText('Alocação para Reserva teste'), '600,00');
+    await fireEvent.changeText(screen.getByLabelText('Alocação para Viagem teste'), '300,00');
+    expect(screen.getByText('Sem vínculo: R$ 100,00')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(screen).toHavePathname('/investimentos'));
+    expect(await screen.findByLabelText('Vinculado a metas: R$ 900,00')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Sem vínculo no aporte: R$ 100,00')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Capital líquido atual: R$ 1.000,00')).toBeOnTheScreen();
+    expect(replace).toHaveBeenCalledWith(data.contributionId, todayLocal(), data.token, [
+      { goalId: goals[0]!.id, amountCents: 60000 },
+      { goalId: goals[1]!.id, amountCents: 30000 },
+    ]);
+    await fireEvent.press(screen.getByRole('button', { name: 'Metas' }));
+    expect(await screen.findByText('100% · Concluída')).toBeOnTheScreen();
+    expect(screen.getByText('60% · Em andamento')).toBeOnTheScreen();
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Gerenciar vínculo de Aporte teste com Reserva teste' }),
+    );
+    expect(await screen.findByLabelText('Alocação para Reserva teste')).toHaveDisplayValue(
+      '600,00',
+    );
+    expect(screen.getByLabelText('Alocação para Viagem teste')).toHaveDisplayValue('300,00');
+  });
+
+  it('atualiza progresso após resgate sem gerar nova meta, gasto ou alocação manual', async () => {
+    const goals = allocationGoalExamples();
+    mockGoals(goals);
+    const link: InvestmentAllocation = {
+      id: 1,
+      contributionId: investmentExample().id,
+      goalId: goals[0]!.id,
+      amountCents: 100000,
+      version: 1,
+    };
+    const overview = mockInvestments().mockResolvedValue({
+      ...investmentSnapshot(),
+      allocations: [link],
+    });
+    const redeem = jest
+      .spyOn(InvestmentRepository.prototype, 'redeem')
+      .mockImplementation(async (input) => {
+        const redemption = { ...redemptionExample(), amountCents: input.amountCents };
+        const snapshot = investmentSnapshot(true, true);
+        overview.mockResolvedValue({
+          ...snapshot,
+          contributions: [
+            { expense: investmentExample(), remainingCents: 40000, redeemedCents: 60000 },
+          ],
+          redemptions: [redemption],
+          redeemedCents: 60000,
+          netCapitalCents: 40000,
+          allocations: [{ ...link, amountCents: 40000, version: 2 }],
+        });
+        return redemption;
+      });
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Metas' }));
+    expect(await screen.findByText('100% · Concluída')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: '+ Resgate' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Aporte de origem' }));
+    await fireEvent.press(screen.getByRole('button', { name: /Aporte teste ·/ }));
+    await fireEvent.changeText(screen.getByLabelText('Valor (R$)'), '600,00');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(screen).toHavePathname('/investimentos'));
+    expect(await screen.findByText('66% · Em andamento')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Vinculado a metas: R$ 400,00')).toBeOnTheScreen();
+    expect(redeem).toHaveBeenCalledWith(
+      expect.objectContaining({ amountCents: 60000 }),
+      todayLocal(),
+    );
+  });
+
+  it('libera vínculo com valor vazio, preserva rascunho em conflito e pede confirmação para descarte', async () => {
+    mockInvestments();
+    const goals = allocationGoalExamples();
+    const link: InvestmentAllocation = {
+      id: 1,
+      contributionId: investmentExample().id,
+      goalId: goals[0]!.id,
+      amountCents: 50000,
+      version: 1,
+    };
+    const data = allocationEditorExample(goals, [link]);
+    jest.spyOn(AllocationRepository.prototype, 'editor').mockResolvedValue(data);
+    const replace = jest
+      .spyOn(AllocationRepository.prototype, 'replace')
+      .mockRejectedValueOnce(
+        new Error('As alocações ou o capital foram alterados. Atualize os dados.'),
+      );
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Carteira' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Alocar Aporte teste' }));
+    await fireEvent.changeText(await screen.findByLabelText('Alocação para Reserva teste'), '');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
+    expect(
+      await screen.findByText('As alocações ou o capital foram alterados. Atualize os dados.'),
+    ).toBeOnTheScreen();
+    expect(replace).toHaveBeenCalledWith(data.contributionId, todayLocal(), data.token, [
+      { goalId: goals[0]!.id, amountCents: 0 },
+      { goalId: goals[1]!.id, amountCents: 0 },
+    ]);
+    expect(screen.getByLabelText('Alocação para Reserva teste')).toHaveDisplayValue('');
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(alert).toHaveBeenCalledWith(
+      'Alterações não salvas',
+      expect.any(String),
+      expect.any(Array),
+      expect.any(Object),
+    );
+    expect(screen).toHavePathname('/alocacao-formulario');
+  });
+
+  it('oferece nova tentativa de carregamento e orienta quando não há metas ativas', async () => {
+    mockInvestments();
+    const editor = jest
+      .spyOn(AllocationRepository.prototype, 'editor')
+      .mockRejectedValueOnce(new Error('Falha de leitura'))
+      .mockResolvedValue(allocationEditorExample([]));
+    await renderRouter(routes, { initialUrl: '/investimentos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Carteira' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Alocar Aporte teste' }));
+    expect(await screen.findByText('Falha de leitura')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Tentar novamente' }));
+    expect(
+      await screen.findByText('Nenhuma meta ativa. Crie ou reative uma meta em Investimentos.'),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Salvar' })).toBeDisabled();
+    expect(editor).toHaveBeenCalledTimes(2);
   });
 });

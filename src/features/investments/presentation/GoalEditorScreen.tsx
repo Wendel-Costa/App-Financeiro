@@ -113,8 +113,8 @@ export default function GoalEditorScreen() {
     Alert.alert(
       deleting ? 'Excluir meta?' : 'Arquivar meta?',
       deleting
-        ? 'A meta não poderá ser reativada. Nenhuma movimentação financeira será alterada.'
-        : 'A meta ficará na lista de arquivadas e poderá ser reativada.',
+        ? 'A meta não poderá ser reativada. Os vínculos serão liberados sem movimentar dinheiro.'
+        : 'A meta ficará arquivada. Os vínculos serão liberados e não serão restaurados ao reativá-la.',
       [
         {
           text: 'Cancelar',

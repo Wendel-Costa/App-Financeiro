@@ -22,6 +22,16 @@ export interface Migration {
   readonly statements: readonly string[];
 }
 
+// Keeps the oldest allocation links first. A shrinking capacity only reduces amounts.
+function trimInvestmentAllocations(contribution: 'NEW.id' | 'NEW.contribution_id') {
+  const allowed = `MAX(0,(SELECT remaining_cents FROM investment_allocation_capacity WHERE contribution_id=${contribution}) -
+    (SELECT COALESCE(SUM(a.amount_cents),0) FROM investment_allocations a
+      WHERE a.contribution_id=${contribution} AND a.id<investment_allocations.id))`;
+  return `UPDATE investment_allocations SET amount_cents=${allowed},version=version+1,
+    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+    WHERE contribution_id=${contribution} AND amount_cents>${allowed};`;
+}
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -587,6 +597,60 @@ export const MIGRATIONS: readonly Migration[] = [
       END`,
       `CREATE TRIGGER investment_goal_no_delete BEFORE DELETE ON investment_goals
         BEGIN SELECT RAISE(ABORT,'Histórico de meta protegido'); END`,
+    ],
+  },
+  {
+    version: 18,
+    name: 'investment_allocations',
+    statements: [
+      `CREATE TABLE investment_allocations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        contribution_id TEXT NOT NULL REFERENCES expenses(id),
+        goal_id TEXT NOT NULL REFERENCES investment_goals(id),
+        amount_cents INTEGER NOT NULL CHECK(typeof(amount_cents)='integer' AND amount_cents BETWEEN 0 AND 9007199254740991),
+        version INTEGER NOT NULL DEFAULT 1 CHECK(typeof(version)='integer' AND version BETWEEN 1 AND 9007199254740991),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(contribution_id,goal_id)
+      )`,
+      'CREATE INDEX investment_allocation_goal ON investment_allocations(goal_id,amount_cents)',
+      'CREATE INDEX investment_allocation_contribution ON investment_allocations(contribution_id,id)',
+      `CREATE VIEW investment_allocation_capacity AS
+        SELECT e.id AS contribution_id, CASE WHEN e.cancelled=1 THEN 0 ELSE e.amount_cents -
+          (SELECT COALESCE(SUM(r.amount_cents),0) FROM investment_redemptions r WHERE r.contribution_id=e.id AND r.cancelled=0)
+        END AS remaining_cents FROM expenses e WHERE e.kind='investment'`,
+      `CREATE TRIGGER investment_allocation_insert BEFORE INSERT ON investment_allocations BEGIN
+        SELECT RAISE(ABORT,'Aporte ou meta indisponível') WHERE NOT EXISTS (
+          SELECT 1 FROM expenses e WHERE e.id=NEW.contribution_id AND e.kind='investment' AND e.cancelled=0
+        ) OR NOT EXISTS (SELECT 1 FROM investment_goals g WHERE g.id=NEW.goal_id AND g.state='active');
+        SELECT RAISE(ABORT,'Alocação excede o capital disponível') WHERE NEW.amount_cents+(
+          SELECT COALESCE(SUM(a.amount_cents),0) FROM investment_allocations a WHERE a.contribution_id=NEW.contribution_id
+        )>(SELECT remaining_cents FROM investment_allocation_capacity WHERE contribution_id=NEW.contribution_id);
+      END`,
+      `CREATE TRIGGER investment_allocation_update BEFORE UPDATE ON investment_allocations BEGIN
+        SELECT RAISE(ABORT,'Identidade de alocação protegida') WHERE NEW.id<>OLD.id OR NEW.contribution_id<>OLD.contribution_id
+          OR NEW.goal_id<>OLD.goal_id OR NEW.created_at<>OLD.created_at OR NEW.version<>OLD.version+1;
+        SELECT RAISE(ABORT,'Aporte ou meta indisponível') WHERE NEW.amount_cents>OLD.amount_cents AND (
+          NOT EXISTS (SELECT 1 FROM expenses e WHERE e.id=NEW.contribution_id AND e.kind='investment' AND e.cancelled=0)
+          OR NOT EXISTS (SELECT 1 FROM investment_goals g WHERE g.id=NEW.goal_id AND g.state='active'));
+        SELECT RAISE(ABORT,'Alocação excede o capital disponível') WHERE NEW.amount_cents>OLD.amount_cents AND NEW.amount_cents+(
+          SELECT COALESCE(SUM(a.amount_cents),0) FROM investment_allocations a WHERE a.contribution_id=NEW.contribution_id AND a.id<>OLD.id
+        )>(SELECT remaining_cents FROM investment_allocation_capacity WHERE contribution_id=NEW.contribution_id);
+      END`,
+      `CREATE TRIGGER investment_allocation_no_delete BEFORE DELETE ON investment_allocations
+        BEGIN SELECT RAISE(ABORT,'Histórico de vínculo protegido'); END`,
+      `CREATE TRIGGER investment_allocation_redeem AFTER INSERT ON investment_redemptions
+        WHEN NEW.cancelled=0 BEGIN ${trimInvestmentAllocations('NEW.contribution_id')} END`,
+      `CREATE TRIGGER investment_allocation_edit_redemption AFTER UPDATE OF amount_cents,cancelled ON investment_redemptions
+        WHEN NEW.cancelled=0 AND NEW.amount_cents>OLD.amount_cents BEGIN ${trimInvestmentAllocations('NEW.contribution_id')} END`,
+      `CREATE TRIGGER investment_allocation_edit_contribution AFTER UPDATE OF amount_cents,cancelled ON expenses
+        WHEN NEW.kind='investment' AND (NEW.cancelled=1 OR NEW.amount_cents<OLD.amount_cents)
+        BEGIN ${trimInvestmentAllocations('NEW.id')} END`,
+      `CREATE TRIGGER investment_allocation_release_goal AFTER UPDATE OF state ON investment_goals
+        WHEN NEW.state<>'active' BEGIN
+          UPDATE investment_allocations SET amount_cents=0,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+          WHERE goal_id=NEW.id AND amount_cents>0;
+        END`,
     ],
   },
 ];

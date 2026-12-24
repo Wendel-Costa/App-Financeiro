@@ -1,3 +1,8 @@
+import { AllocationRepository } from '../build/database-tests/features/investments/infrastructure/allocation-repository.js';
+import {
+  allocationTotals,
+  goalProgress,
+} from '../build/database-tests/features/investments/domain/investment-allocation.js';
 import { GoalRepository } from '../build/database-tests/features/investments/infrastructure/goal-repository.js';
 import {
   investmentMovements,
@@ -2934,4 +2939,341 @@ test('C27 rollback preserva meta quando a alteração falha no SQLite', async (t
   );
   await assert.rejects(repo.setState(goal.id, goal.version, 'archived'), /falha teste/);
   assert.deepEqual(await repo.get(goal.id), goal);
+});
+
+test('C28 migra versão 17 preservando aportes, resgates e metas, sem vínculos implícitos', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db, MIGRATIONS.slice(0, 17));
+  const session = new DatabaseSession(db);
+  await new CycleRuleRepository(session).initialize(20);
+  const investments = new InvestmentRepository(session);
+  const goals = new GoalRepository(session);
+  const today = '2027-02-10';
+  const aporte = await investments.contribute(contributionInput, today);
+  await investments.redeem(redemptionInput(aporte), today);
+  const goal = await goals.create(goalInput);
+  const before = await investments.overview(today);
+  await initializeDatabase(db);
+  await initializeDatabase(db);
+  assert.equal(await count(db, 'investment_allocations'), 0);
+  assert.deepEqual(await investments.overview(today, true), before);
+  assert.deepEqual(await goals.get(goal.id), goal);
+  assert.equal(await count(db, 'schema_migrations'), MIGRATIONS.length);
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+});
+
+async function allocationFixture(t) {
+  const { session, db, income } = await occurrenceFixture(t);
+  const today = '2027-02-10';
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 400000 }, today);
+  const investments = new InvestmentRepository(session);
+  const goals = new GoalRepository(session);
+  const allocations = new AllocationRepository(session);
+  const aporte = await investments.contribute(contributionInput, today);
+  const a = await goals.create({ ...goalInput, name: 'A', targetCents: 40000 });
+  const b = await goals.create({ ...goalInput, name: 'B', targetCents: 50000 });
+  const c = await goals.create({ ...goalInput, name: 'C', targetCents: 10000 });
+  const set = async (id, entries) => {
+    const editor = await allocations.editor(id, today);
+    return allocations.replace(id, today, editor.token, entries);
+  };
+  const current = () => investments.overview(today, true);
+  return { session, db, today, investments, goals, allocations, aporte, a, b, c, set, current };
+}
+const allocationEntry = (goal, amountCents) => ({ goalId: goal.id, amountCents });
+const amounts = (data) => data.allocations.map((item) => [item.goalId, item.amountCents]);
+
+test('C28 distribui um aporte entre metas, soma vários aportes e realoca atomicamente sem novo gasto', async (t) => {
+  const { db, today, investments, aporte, a, b, allocations, set, current } =
+    await allocationFixture(t);
+  const before = await current();
+  const first = await set(aporte.id, [allocationEntry(a, 40000), allocationEntry(b, 30000)]);
+  assert.deepEqual(amounts(first), [
+    [a.id, 40000],
+    [b.id, 30000],
+  ]);
+  let overview = await current();
+  let totals = allocationTotals(overview.contributions, overview.allocations);
+  assert.equal(totals.allocatedCents, 70000);
+  assert.equal(totals.unallocatedCents, 30000);
+  assert.equal(overview.cashCents, before.cashCents);
+  assert.equal(overview.netWorthCents, before.netWorthCents);
+  assert.equal(overview.netCapitalCents, before.netCapitalCents);
+  assert.equal(await count(db, 'expenses'), 1);
+  assert.equal(await count(db, 'income'), 0);
+  assert.equal(await count(db, 'investment_redemptions'), 0);
+  const second = await investments.contribute(
+    { ...contributionInput, name: 'Outro', amountCents: 50000 },
+    today,
+  );
+  await set(second.id, [allocationEntry(a, 10000)]);
+  overview = await current();
+  totals = allocationTotals(overview.contributions, overview.allocations);
+  assert.equal(totals.byGoal.get(a.id), 50000);
+  assert.equal(goalProgress(a, totals.byGoal.get(a.id), today).status, 'Concluída');
+  // Fill first contribution, then release A and redistribute to B; no intermediate over-allocation.
+  await set(aporte.id, [allocationEntry(a, 40000), allocationEntry(b, 60000)]);
+  const prior = await allocations.editor(aporte.id, today);
+  const changed = await allocations.replace(aporte.id, today, prior.token, [
+    allocationEntry(b, 100000),
+  ]);
+  assert.deepEqual(amounts(changed), [
+    [a.id, 0],
+    [b.id, 100000],
+  ]);
+  assert.equal((await current()).allocations.length, 2);
+  assert.equal(await count(db, 'investment_allocations'), 3);
+  assert.equal(await count(db, 'expenses'), 2);
+  assert.deepEqual((await investments.overview(today)).allocations, []);
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+});
+
+test('C28 resgate consome capital sem vínculo e depois reduz os vínculos mais recentes; correção não restaura vínculos', async (t) => {
+  const { today, investments, aporte, a, b, c, set, current, allocations } =
+    await allocationFixture(t);
+  await set(aporte.id, [
+    allocationEntry(a, 30000),
+    allocationEntry(b, 25000),
+    allocationEntry(c, 25000),
+  ]);
+  const r1 = await investments.redeem(redemptionInput(aporte, 10000), today);
+  assert.deepEqual(amounts(await allocations.editor(aporte.id, today)), [
+    [a.id, 30000],
+    [b.id, 25000],
+    [c.id, 25000],
+  ]);
+  const r2 = await investments.redeem(redemptionInput(aporte, 30000), today);
+  assert.deepEqual(amounts(await allocations.editor(aporte.id, today)), [
+    [a.id, 30000],
+    [b.id, 25000],
+    [c.id, 5000],
+  ]);
+  let overview = await current();
+  assert.equal(overview.netCapitalCents, 60000);
+  assert.equal(allocationTotals(overview.contributions, overview.allocations).unallocatedCents, 0);
+  const edited = await investments.editRedemption(
+    r2.id,
+    r2.version,
+    redemptionInput(aporte, 55000),
+    today,
+  );
+  // shrink across two links; oldest is preserved
+  assert.deepEqual(amounts(await allocations.editor(aporte.id, today)), [
+    [a.id, 30000],
+    [b.id, 5000],
+    [c.id, 0],
+  ]);
+  await investments.editRedemption(
+    edited.id,
+    edited.version,
+    redemptionInput(aporte, 20000),
+    today,
+  );
+  await investments.cancelRedemption(r1.id, r1.version);
+  const after = await current();
+  assert.equal(after.netCapitalCents, 80000);
+  assert.equal(allocationTotals(after.contributions, after.allocations).allocatedCents, 35000);
+  assert.equal(allocationTotals(after.contributions, after.allocations).unallocatedCents, 45000);
+  assert.equal(after.netWorthCents, 400000);
+});
+
+test('C28 diminuição e cancelamento de aporte e arquivamento de meta liberam vínculos sem recriá-los', async (t) => {
+  const { today, investments, aporte, a, b, c, goals, set, current, allocations, db } =
+    await allocationFixture(t);
+  await set(aporte.id, [
+    allocationEntry(a, 40000),
+    allocationEntry(b, 40000),
+    allocationEntry(c, 20000),
+  ]);
+  const edited = await investments.editContribution(
+    aporte.id,
+    { ...contributionInput, amountCents: 50000 },
+    today,
+    aporte.updatedAt,
+  );
+  assert.deepEqual(amounts(await allocations.editor(aporte.id, today)), [
+    [a.id, 40000],
+    [b.id, 10000],
+    [c.id, 0],
+  ]);
+  const archived = await goals.setState(a.id, a.version, 'archived');
+  assert.deepEqual(amounts(await allocations.editor(aporte.id, today)), [
+    [a.id, 0],
+    [b.id, 10000],
+    [c.id, 0],
+  ]);
+  await goals.setState(a.id, archived.version, 'active');
+  assert.equal((await current()).allocations.length, 1);
+  await goals.setState(b.id, b.version, 'deleted');
+  assert.equal((await current()).allocations.length, 0);
+  await set(aporte.id, [allocationEntry(c, 10000)]);
+  await investments.cancelContribution(aporte.id, edited.updatedAt);
+  assert.equal((await current()).netCapitalCents, 0);
+  assert.equal((await current()).allocations.length, 0);
+  assert.equal(
+    (await db.getFirstAsync('SELECT SUM(amount_cents) AS total FROM investment_allocations')).total,
+    0,
+  );
+  await assert.rejects(allocations.editor(aporte.id, today), /indisponível/);
+});
+
+test('C28 rejeita excesso, meta arquivada, repetição, versão obsoleta e concorrência', async (t) => {
+  const { today, investments, aporte, a, b, c, goals, allocations, set, current, db } =
+    await allocationFixture(t);
+  const first = await allocations.editor(aporte.id, today);
+  await assert.rejects(
+    allocations.replace(aporte.id, today, first.token, [allocationEntry(a, 100001)]),
+    /excede/,
+  );
+  await assert.rejects(
+    allocations.replace(aporte.id, today, first.token, [
+      allocationEntry(a, 1),
+      allocationEntry(a, 1),
+    ]),
+    /repetida/,
+  );
+  await goals.setState(c.id, c.version, 'archived');
+  const open = await allocations.editor(aporte.id, today);
+  await assert.rejects(
+    allocations.replace(aporte.id, today, open.token, [allocationEntry(c, 1)]),
+    /ativas/,
+  );
+  const results = await Promise.allSettled([
+    allocations.replace(aporte.id, today, open.token, [allocationEntry(a, 80000)]),
+    allocations.replace(aporte.id, today, open.token, [allocationEntry(b, 80000)]),
+  ]);
+  assert.equal(results[0].status, 'fulfilled');
+  assert.equal(results[1].status, 'rejected');
+  const stale = await allocations.editor(aporte.id, today);
+  await investments.redeem(redemptionInput(aporte, 5000), today);
+  await assert.rejects(
+    allocations.replace(aporte.id, today, stale.token, [allocationEntry(b, 1)]),
+    /alterados/,
+  );
+  const now = new Date().toISOString();
+  await assert.rejects(
+    db.runAsync(
+      'INSERT INTO investment_allocations(contribution_id,goal_id,amount_cents,created_at,updated_at) VALUES(?,?,?,?,?)',
+      aporte.id,
+      b.id,
+      15001,
+      now,
+      now,
+    ),
+    /excede/,
+  );
+  await assert.rejects(
+    db.runAsync(
+      'INSERT INTO investment_allocations(contribution_id,goal_id,amount_cents,created_at,updated_at) VALUES(?,?,?,?,?)',
+      aporte.id,
+      c.id,
+      1,
+      now,
+      now,
+    ),
+    /indisponível/,
+  );
+  const row = (await current()).allocations[0];
+  await assert.rejects(
+    db.runAsync(
+      'UPDATE investment_allocations SET amount_cents=95001,version=version+1 WHERE id=?',
+      row.id,
+    ),
+    /excede/,
+  );
+  await assert.rejects(
+    db.runAsync('UPDATE investment_allocations SET amount_cents=1 WHERE id=?', row.id),
+    /protegida/,
+  );
+  await assert.rejects(
+    db.runAsync('DELETE FROM investment_allocations WHERE id=?', row.id),
+    /protegido/,
+  );
+  await set(aporte.id, [allocationEntry(a, 40000)]);
+  const same = await allocations.editor(aporte.id, today);
+  assert.deepEqual(
+    await allocations.replace(aporte.id, today, same.token, [allocationEntry(a, 40000)]),
+    same,
+  );
+});
+
+test('C28 falha durante realocação ou ajuste automático reverte todo o conjunto', async (t) => {
+  const { db, today, investments, aporte, a, b, set, allocations, current } =
+    await allocationFixture(t);
+  const before = await set(aporte.id, [allocationEntry(a, 100000)]);
+  await db.execAsync(
+    "CREATE TRIGGER fail_allocation_insert BEFORE INSERT ON investment_allocations BEGIN SELECT RAISE(ABORT,'falha teste'); END",
+  );
+  await assert.rejects(
+    allocations.replace(aporte.id, today, before.token, [allocationEntry(b, 100000)]),
+    /falha teste/,
+  );
+  assert.deepEqual(await allocations.editor(aporte.id, today), before);
+  await db.execAsync('DROP TRIGGER fail_allocation_insert');
+  await db.execAsync(
+    "CREATE TRIGGER fail_allocation_update BEFORE UPDATE ON investment_allocations BEGIN SELECT RAISE(ABORT,'falha teste'); END",
+  );
+  await assert.rejects(investments.redeem(redemptionInput(aporte, 1000), today), /falha teste/);
+  assert.equal(await count(db, 'investment_redemptions'), 0);
+  assert.equal((await current()).netCapitalCents, 100000);
+  assert.deepEqual(await allocations.editor(aporte.id, today), before);
+});
+
+test('C28 aporte no crédito pode ser vinculado sem alterar limite, fatura ou quitação; resgate integral libera vínculos', async (t) => {
+  const { session, account, card, invoices, db } = await creditFixture(t);
+  const today = '2027-02-10';
+  const investments = new InvestmentRepository(session);
+  const payments = new InvoicePaymentRepository(session);
+  const income = new IncomeRepository(session);
+  const limits = new CreditLimitRepository(session);
+  const goals = new GoalRepository(session);
+  const allocations = new AllocationRepository(session);
+  await income.saveOpening({ startDate: '2027-01-01', amountCents: 300000 }, today);
+  const input = {
+    ...contributionInput,
+    amountCents: 60000,
+    paymentMethod: 'credit',
+    cardId: card.id,
+  };
+  const aporte = await investments.contribute(input, today);
+  const goal = await goals.create(goalInput);
+  const initial = await allocations.editor(aporte.id, today);
+  await allocations.replace(aporte.id, today, initial.token, [allocationEntry(goal, 60000)]);
+  assert.equal((await limits.list())[0].availableCents, 40000);
+  assert.equal((await invoices.details(aporte.invoiceId)).totalCents, 60000);
+  const before = await investments.overview(today, true);
+  assert.deepEqual(
+    [before.cashCents, before.debtCents, before.netCapitalCents, before.netWorthCents],
+    [300000, 60000, 60000, 300000],
+  );
+  assert.equal(before.allocations[0].amountCents, 60000);
+  await payments.pay(
+    {
+      invoiceId: aporte.invoiceId,
+      accountId: account.id,
+      effectiveOn: today,
+      expectedCents: 60000,
+      previousId: null,
+    },
+    today,
+  );
+  const afterPay = await investments.overview(today, true);
+  assert.deepEqual(afterPay.allocations, before.allocations);
+  await assert.rejects(
+    investments.editContribution(
+      aporte.id,
+      { ...input, amountCents: 50000 },
+      today,
+      aporte.updatedAt,
+    ),
+    /pagas/,
+  );
+  assert.deepEqual((await investments.overview(today, true)).allocations, before.allocations);
+  await investments.redeem(redemptionInput(aporte, 60000), today);
+  const after = await investments.overview(today, true);
+  assert.equal(after.netCapitalCents, 0);
+  assert.equal(after.netWorthCents, 300000);
+  assert.equal(after.allocations.length, 0);
+  assert.equal(await count(db, 'expenses'), 1);
+  assert.equal(await count(db, 'income'), 0);
 });

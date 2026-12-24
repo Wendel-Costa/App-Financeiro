@@ -93,7 +93,7 @@ export default function ExpenseDetailsScreen() {
     Alert.alert(
       expense.kind === 'investment' ? 'Excluir aporte?' : 'Excluir gasto?',
       expense.kind === 'investment'
-        ? 'O aporte será cancelado e deixará de compor o capital. Resgates ativos precisam ser cancelados primeiro.'
+        ? 'O aporte será cancelado e seus vínculos serão liberados. Resgates ativos precisam ser cancelados primeiro.'
         : expense.invoiceId
           ? 'A compra será retirada da fatura e o limite será liberado.'
           : 'O gasto será retirado do histórico e do total do ciclo.',

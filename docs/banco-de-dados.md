@@ -172,3 +172,19 @@ e atualizações sem incremento de versão. O repositório verifica a versão
 esperada em transação, evitando sobrescritas concorrentes. Não há
 movimentação, reserva ou alocação vinculada ao cadastro nesta etapa.
 A migração preserva as tabelas anteriores e não cria metas iniciais.
+
+
+## Atualização C28 — versão 18
+
+A migração 18 cria `investment_allocations` (id sequencial, contribution_id,
+goal_id, amount_cents inteiro seguro não negativo, version, created_at,
+updated_at) com par aporte/meta único e chaves estrangeiras. Zero mantém
+a identidade do vínculo, sem alocação ativa. A visão
+`investment_allocation_capacity` calcula o principal remanescente de cada
+aporte, sem duplicar movimentos. Gatilhos impedem ultrapassar o principal,
+vincular a aporte ou meta indisponível e excluir fisicamente vínculos.
+Reduções por resgate, correção ou cancelamento de aporte preservam os
+vínculos mais antigos (ordem do id); arquivar/excluir meta zera seus vínculos
+na mesma transação. Aumentos de capital não restauram automaticamente
+alocações antigas. Nenhum gasto, renda, pagamento ou reserva é criado pela
+alocação. A migração não cria vínculos fictícios nem altera dados anteriores.

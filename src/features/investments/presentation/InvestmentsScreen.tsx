@@ -24,6 +24,7 @@ import {
 import { InvestmentRepository } from '../infrastructure/investment-repository';
 import type { GoalFilter } from '../domain/investment-goal';
 import { GoalsPanel } from './GoalsPanel';
+import { allocationTotals } from '../domain/investment-allocation';
 
 type Overview = Awaited<ReturnType<InvestmentRepository['overview']>>;
 type Snapshot = { overview: Overview; today: string; rules: readonly FinancialCycleRule[] };
@@ -80,7 +81,7 @@ export default function InvestmentsScreen() {
         setError('');
         try {
           const rules = await repos.cycles.list();
-          const overview = rules.length ? await repos.investments.overview(today) : null;
+          const overview = rules.length ? await repos.investments.overview(today, true) : null;
           if (active && request === sequence)
             setSnapshot(overview ? { overview, today, rules } : null);
         } catch (err) {
@@ -111,6 +112,10 @@ export default function InvestmentsScreen() {
     }, [repos]),
   );
   const data = snapshot?.overview;
+  const allocation = useMemo(
+    () => allocationTotals(data?.contributions ?? [], data?.allocations ?? []),
+    [data],
+  );
   const movements = useMemo(
     () => (data ? investmentMovements(data.contributions, data.redemptions) : []),
     [data],
@@ -173,7 +178,12 @@ export default function InvestmentsScreen() {
             <AppText variant="caption" tone="secondary">
               Capital líquido atual
             </AppText>
-            <AppText variant="title">{formatBRL(data.netCapitalCents)}</AppText>
+            <AppText
+              variant="title"
+              accessibilityLabel={'Capital líquido atual: ' + formatBRL(data.netCapitalCents)}
+            >
+              {formatBRL(data.netCapitalCents)}
+            </AppText>
             <AppText variant="caption" tone="secondary">
               Capital ao custo, sem rentabilidade estimada.
             </AppText>
@@ -199,6 +209,8 @@ export default function InvestmentsScreen() {
             <View style={styles.divider} />
             <Metric label="Total aportado" value={data.contributedCents} />
             <Metric label="Total resgatado" value={data.redeemedCents} />
+            <Metric label="Vinculado a metas" value={allocation.allocatedCents} />
+            <Metric label="Sem vínculo" value={allocation.unallocatedCents} />
           </AppCard>
           <AppCard style={styles.group}>
             <AppText variant="label">Patrimônio líquido atual (registrado)</AppText>
@@ -213,7 +225,18 @@ export default function InvestmentsScreen() {
           </AppCard>
           <Options options={views} value={view} onChange={setView} />
           {view === 'goals' ? (
-            <GoalsPanel today={snapshot.today} filter={goalFilter} onFilter={setGoalFilter} />
+            <GoalsPanel
+              today={snapshot.today}
+              filter={goalFilter}
+              onFilter={setGoalFilter}
+              allocations={data.allocations}
+              contributions={data.contributions}
+              byGoal={allocation.byGoal}
+              onAllocate={() => {
+                setPortfolioFilter('active');
+                setView('portfolio');
+              }}
+            />
           ) : view === 'history' ? (
             <AppCard style={styles.group}>
               <View style={styles.split}>
@@ -360,7 +383,9 @@ export default function InvestmentsScreen() {
                         ' · Aportado ' +
                         formatBRL(item.expense.amountCents) +
                         ' · Resgatado ' +
-                        formatBRL(item.redeemedCents),
+                        formatBRL(item.redeemedCents) +
+                        ' · Vinculado ' +
+                        formatBRL(allocation.byContribution.get(item.expense.id) ?? 0),
                     }}
                     style={({ pressed }) => [styles.portfolioDetails, pressed && styles.pressed]}
                     onPress={() => openContribution(item.expense.id)}
@@ -378,19 +403,43 @@ export default function InvestmentsScreen() {
                     <Metric label="Aportado" value={item.expense.amountCents} />
                     <Metric label="Resgatado" value={item.redeemedCents} />
                     <Metric label="Saldo do aporte" value={item.remainingCents} />
-                  </Pressable>
-                  {item.remainingCents > 0 ? (
-                    <CompactAction
-                      title="Resgatar"
-                      accessibilityLabel={'Resgatar de ' + item.expense.name}
-                      accent
-                      onPress={() =>
-                        router.push({
-                          pathname: '/resgate-formulario',
-                          params: { aporteId: item.expense.id },
-                        })
+                    <Metric
+                      label="Vinculado"
+                      value={allocation.byContribution.get(item.expense.id) ?? 0}
+                    />
+                    <Metric
+                      label="Sem vínculo no aporte"
+                      value={
+                        item.remainingCents - (allocation.byContribution.get(item.expense.id) ?? 0)
                       }
                     />
+                  </Pressable>
+                  {item.remainingCents > 0 ? (
+                    <View style={styles.actions}>
+                      <CompactAction
+                        title="Alocar"
+                        accessibilityLabel={'Alocar ' + item.expense.name}
+                        accent
+                        filled
+                        onPress={() =>
+                          router.push({
+                            pathname: '/alocacao-formulario',
+                            params: { aporteId: item.expense.id },
+                          })
+                        }
+                      />
+                      <CompactAction
+                        title="Resgatar"
+                        accessibilityLabel={'Resgatar de ' + item.expense.name}
+                        accent
+                        onPress={() =>
+                          router.push({
+                            pathname: '/resgate-formulario',
+                            params: { aporteId: item.expense.id },
+                          })
+                        }
+                      />
+                    </View>
                   ) : null}
                 </View>
               ))}
