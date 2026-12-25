@@ -308,3 +308,11 @@ As demais camadas serão implementadas conforme a evolução
 das funcionalidades.
 
 Este documento deverá ser mantido atualizado durante o desenvolvimento.
+
+## Motor financeiro — C29
+
+O serviço `FinancialSummaryRepository.snapshot(today)` é a entrada de leitura
+consolidada para as próximas etapas. As regras de domínio são compostas em
+`financial-summary/domain` e os movimentos de caixa são compartilhados com os
+repositórios existentes. Consulte [motor financeiro](motor-financeiro.md)
+para campos, fórmulas, limites e diferenças entre previsão e realização.

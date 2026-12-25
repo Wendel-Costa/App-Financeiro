@@ -12,6 +12,7 @@ import {
 } from '../../expenses/infrastructure/expense-repository';
 import { readRules } from '../../financial-cycles/infrastructure/cycle-rule-repository';
 import { resolveFinancialCycle } from '../../financial-cycles/domain/financial-cycle';
+import { readCreditLimits } from '../../credit-cards/infrastructure/credit-limit-repository';
 import { readCurrentAllocations } from './allocation-repository';
 import { allocationTotals } from '../domain/investment-allocation';
 import {
@@ -194,27 +195,30 @@ export class InvestmentRepository {
   overview(today: string, includeCurrentAllocations = false) {
     return this.session.read(async (db) => {
       const date = parseFinancialDate(today);
-      const withdrawals = await redemptions(db, date);
-      const summary = summarizeInvestments(await readInvestmentExpenses(db, date), withdrawals);
+      const portfolio = await readPortfolio(db, date, includeCurrentAllocations);
       const cash = await readCashPosition(db, date);
-      const unpaid = await db.getAllAsync<{ amount_cents: number }>(
-        `SELECT e.amount_cents FROM expenses e JOIN credit_invoices i ON i.id=e.invoice_id
-          WHERE e.cancelled=0 AND e.date<=? AND (i.paid_on IS NULL OR i.paid_on>?)`,
-        date,
-        date,
+      const debtCents = sumCents(
+        (await readCreditLimits(db, null, date)).map((row) => row.usedCents),
       );
-      const debtCents = sumCents(unpaid.map((row) => row.amount_cents));
-      // Historical overview is unchanged; only current-screen callers opt into current links.
-      const allocations = includeCurrentAllocations ? await readCurrentAllocations(db, date) : [];
-      if (includeCurrentAllocations) allocationTotals(summary.contributions, allocations);
       return {
-        ...summary,
-        redemptions: withdrawals,
-        allocations,
+        ...portfolio,
         cashCents: cash.cashCents,
         debtCents,
-        netWorthCents: trackedNetWorth(cash.cashCents, summary.netCapitalCents, debtCents),
+        netWorthCents: trackedNetWorth(cash.cashCents, portfolio.netCapitalCents, debtCents),
       };
     });
   }
+}
+
+export async function readPortfolio(
+  db: DatabaseReader,
+  today: string,
+  includeCurrentAllocations = false,
+) {
+  const date = parseFinancialDate(today);
+  const withdrawals = await redemptions(db, date);
+  const summary = summarizeInvestments(await readInvestmentExpenses(db, date), withdrawals);
+  const allocations = includeCurrentAllocations ? await readCurrentAllocations(db, date) : [];
+  if (includeCurrentAllocations) allocationTotals(summary.contributions, allocations);
+  return { ...summary, redemptions: withdrawals, allocations };
 }

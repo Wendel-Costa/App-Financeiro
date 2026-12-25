@@ -78,16 +78,20 @@ function params(value: CreditCardInput) {
     value.color,
   ] as const;
 }
+export async function readCards(
+  db: DatabaseReader,
+  includeArchived = false,
+): Promise<CreditCard[]> {
+  return (
+    await db.getAllAsync<Row>(
+      `SELECT * FROM credit_cards ${includeArchived ? '' : 'WHERE archived=0'} ORDER BY archived,name_key,id`,
+    )
+  ).map(toCard);
+}
 export class CreditCardRepository {
   constructor(private readonly session: DatabaseSession) {}
   list(includeArchived = false): Promise<CreditCard[]> {
-    return this.session.read(async (db) =>
-      (
-        await db.getAllAsync<Row>(
-          `SELECT * FROM credit_cards ${includeArchived ? '' : 'WHERE archived=0'} ORDER BY archived,name_key,id`,
-        )
-      ).map(toCard),
-    );
+    return this.session.read((db) => readCards(db, includeArchived));
   }
   get(id: string): Promise<CreditCard> {
     return this.session.read((db) => readCard(db, id));

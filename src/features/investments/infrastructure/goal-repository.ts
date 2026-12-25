@@ -44,17 +44,19 @@ async function checkGoal(db: DatabaseReader, id: string, version: number) {
     throw new Error('A meta foi alterada. Atualize os dados antes de continuar.');
   return goal;
 }
+export async function readGoals(db: DatabaseReader): Promise<InvestmentGoal[]> {
+  return (
+    await db.getAllAsync<GoalRow>(
+      SELECT +
+        " WHERE state<>'deleted' ORDER BY state='archived',due_date IS NULL,due_date,name COLLATE NOCASE,id",
+    )
+  ).map(toGoal);
+}
 export class GoalRepository {
   constructor(private readonly session: DatabaseSession) {}
 
   list(): Promise<InvestmentGoal[]> {
-    return this.session.read(async (db) => {
-      const rows = await db.getAllAsync<GoalRow>(
-        SELECT +
-          " WHERE state<>'deleted' ORDER BY state='archived',due_date IS NULL,due_date,name COLLATE NOCASE,id",
-      );
-      return rows.map(toGoal);
-    });
+    return this.session.read(readGoals);
   }
 
   get(id: string): Promise<InvestmentGoal> {

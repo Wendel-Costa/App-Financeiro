@@ -1,37 +1,41 @@
 import type { DatabaseReader } from '../database/database';
 import { parseFinancialDate } from '../dates/dates';
-import { sumCents } from './money';
+import { readFinancialMovements, summarizeMovements } from './financial-movements';
+import { addCents } from './money';
 
-// Real cash includes non-credit expenses, redemptions and the latest effective payment of each invoice.
-// Redemptions return principal; they never enter income or reduce gross outflows.
-export async function readCashPosition(db: DatabaseReader, today: string, cycleStart?: string) {
+/** Cash is anchored at the opening balance; earlier records are already reflected in it.
+ * Cycle activity remains available separately, including explicit retroactive records. */
+export async function readCashDetails(db: DatabaseReader, today: string, cycleStart?: string) {
   const end = parseFinancialDate(today);
+  const cycle = cycleStart ? parseFinancialDate(cycleStart) : undefined;
   const opening = await db.getFirstAsync<{ start_date: string; amount_cents: number }>(
     'SELECT start_date,amount_cents FROM opening_balance WHERE id=1 AND start_date<=?',
     end,
   );
-  const start = opening?.start_date ?? cycleStart;
-  if (!start) return { cashCents: null, outflowsCents: 0 };
-  const rows = await db.getAllAsync<{ day: string; amount: number }>(
-    `SELECT date AS day,amount_cents AS amount FROM income WHERE cancelled=0 AND date BETWEEN ? AND ?
-    UNION ALL SELECT date,-amount_cents FROM expenses WHERE cancelled=0 AND payment_method<>'credit' AND date BETWEEN ? AND ?
-    UNION ALL SELECT effective_on,-amount_cents FROM active_invoice_payments WHERE effective_on BETWEEN ? AND ?
-    UNION ALL SELECT date,amount_cents FROM investment_redemptions WHERE cancelled=0 AND date BETWEEN ? AND ?`,
-    start,
-    end,
-    start,
-    end,
-    start,
-    end,
-    start,
-    end,
-  );
+  const start =
+    opening && cycle
+      ? opening.start_date < cycle
+        ? opening.start_date
+        : cycle
+      : (opening?.start_date ?? cycle);
+  const rows = start ? await readFinancialMovements(db, start, end) : [];
+  const tracked = opening ? rows.filter((row) => row.day >= opening.start_date) : rows;
+  const trackedFlows = summarizeMovements(tracked);
+  const cycleFlows = summarizeMovements(rows.filter((row) => row.day >= (cycle ?? start ?? end)));
+  const trackedCycle = cycle
+    ? summarizeMovements(tracked.filter((row) => row.day >= cycle))
+    : trackedFlows;
   return {
-    cashCents: opening ? sumCents([opening.amount_cents, ...rows.map((row) => row.amount)]) : null,
-    outflowsCents: sumCents(
-      rows
-        .filter((row) => row.amount < 0 && row.day >= (cycleStart ?? start))
-        .map((row) => -row.amount),
-    ),
+    opening: opening ? { startDate: opening.start_date, amountCents: opening.amount_cents } : null,
+    cashCents: opening ? addCents(opening.amount_cents, trackedFlows.cashChangeCents) : null,
+    outflowsCents: trackedCycle.outflowsCents,
+    cycleFlows,
   };
 }
+
+export async function readCashPosition(db: DatabaseReader, today: string, cycleStart?: string) {
+  const { cashCents, outflowsCents } = await readCashDetails(db, today, cycleStart);
+  return { cashCents, outflowsCents };
+}
+
+export type CashDetails = Awaited<ReturnType<typeof readCashDetails>>;

@@ -62,6 +62,7 @@ export function dueSalaries(
   rules: readonly SalaryRule[],
   startDate: string,
   today: string,
+  includeManual = false,
 ): { month: string; date: string; rule: SalaryRule }[] {
   validateSalaryRules(rules);
   const start = parseFinancialDate(startDate);
@@ -75,7 +76,7 @@ export function dueSalaries(
   const result: { month: string; date: string; rule: SalaryRule }[] = [];
   while (cursor.year < last.year || (cursor.year === last.year && cursor.month <= last.month)) {
     for (const [i, rule] of rules.entries()) {
-      if (!rule.autoGenerate) continue;
+      if (!includeManual && !rule.autoGenerate) continue;
       const date = dateInMonth(cursor.year, cursor.month, rule.receiptDay);
       const next = rules[i + 1];
       if (

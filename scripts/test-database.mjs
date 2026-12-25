@@ -1,3 +1,4 @@
+import { FinancialSummaryRepository } from '../build/database-tests/features/financial-summary/infrastructure/financial-summary-repository.js';
 import { AllocationRepository } from '../build/database-tests/features/investments/infrastructure/allocation-repository.js';
 import {
   allocationTotals,
@@ -2362,10 +2363,25 @@ test('C23/C25 caso integrado de caixa, aporte real, reserva e pagamento de fatur
     },
     today,
   );
+  const consolidated = new FinancialSummaryRepository(session);
   const budget = async () => {
     const { cashCents, reservedCents, committedCents, availableCashCents, outflowsCents } =
       await occurrences.budget(today);
     const credit = (await limits.list())[0].availableCents;
+    const snapshot = await consolidated.snapshot(today);
+    assert.deepEqual(snapshot.budget, {
+      cashCents,
+      reservedCents,
+      committedCents,
+      availableCashCents,
+      outflowsCents,
+      purchasingCapacityCents: availableCashCents + credit,
+    });
+    assert.equal(snapshot.credit.availableCents, credit);
+    assert.equal(snapshot.netWorthCents, (await investments.overview(today)).netWorthCents);
+    assert.equal(snapshot.flows.incomeCents, 320000);
+    assert.equal(snapshot.flows.contributionCents, 100000);
+    assert.equal(snapshot.flows.creditConsumptionCents, 20000);
     return [
       cashCents,
       reservedCents,
@@ -3276,4 +3292,223 @@ test('C28 aporte no crédito pode ser vinculado sem alterar limite, fatura ou qu
   assert.equal(after.allocations.length, 0);
   assert.equal(await count(db, 'expenses'), 1);
   assert.equal(await count(db, 'income'), 0);
+});
+
+test('C29 ciclo não configurado, caixa desconhecido e previsão manual não criam lançamentos', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const summary = new FinancialSummaryRepository(session);
+  const today = '2027-02-05';
+  assert.equal(await summary.snapshot(today), null);
+  await new CycleRuleRepository(session).initialize(20);
+  const initial = await summary.snapshot(today);
+  assert.equal(initial.salary.plannedCents, null);
+  assert.equal(initial.budget.cashCents, null);
+  assert.equal(initial.netWorthCents, null);
+  await new FinancialSettingsRepository(session).saveSalary(
+    { amountCents: 300000, receiptDay: 10, autoGenerate: false },
+    '2027-01-01',
+  );
+  const forecast = await summary.snapshot(today);
+  assert.equal(forecast.salary.plannedCents, 300000);
+  assert.equal(forecast.salary.pendingCents, 300000);
+  assert.equal(forecast.salary.receivedCents, 0);
+  assert.equal(forecast.budget.purchasingCapacityCents, null);
+  assert.equal(await count(db, 'income'), 0);
+  const income = new IncomeRepository(session);
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 0 }, today);
+  const received = await income.create(
+    { date: today, kind: 'salary', amountCents: 290000, description: 'Salário', accountId: null },
+    today,
+  );
+  const actual = await summary.snapshot(today);
+  assert.equal(actual.salary.receivedCents, 290000);
+  assert.equal(actual.salary.pendingCents, 0);
+  assert.equal(actual.budget.cashCents, 290000);
+  await income.cancel(received.id);
+  const cancelled = await summary.snapshot(today);
+  assert.equal(cancelled.salary.receivedCents, 0);
+  assert.equal(cancelled.salary.pendingCents, 0);
+  assert.equal(cancelled.budget.cashCents, 0);
+});
+
+test('C29 movimentos retroativos antes do saldo inicial não são somados novamente ao caixa', async (t) => {
+  const { session, income, repo } = await occurrenceFixture(t);
+  const today = '2027-02-05';
+  const summary = new FinancialSummaryRepository(session);
+  await income.saveOpening({ startDate: '2027-01-25', amountCents: 50000 }, today);
+  const item = await repo.create(
+    { ...sampleExpense, date: '2027-01-20', amountCents: 10000, paymentMethod: 'cash' },
+    today,
+  );
+  await income.create(
+    {
+      date: '2027-01-19',
+      kind: 'extra',
+      description: 'Outro ciclo',
+      amountCents: 15000,
+      accountId: null,
+    },
+    today,
+  );
+  let snapshot = await summary.snapshot(today);
+  assert.equal(snapshot.flows.cashConsumptionCents, 10000);
+  assert.equal(snapshot.flows.incomeCents, 0);
+  assert.equal(snapshot.budget.outflowsCents, 0);
+  assert.equal(snapshot.budget.cashCents, 50000);
+  await repo.edit(
+    item.id,
+    { ...sampleExpense, date: '2027-01-25', amountCents: 10000, paymentMethod: 'cash' },
+    today,
+  );
+  snapshot = await summary.snapshot(today);
+  assert.equal(snapshot.flows.cashConsumptionCents, 10000);
+  assert.equal(snapshot.budget.cashCents, 40000);
+  assert.equal(snapshot.budget.committedCents, 10000);
+  await repo.cancel(item.id);
+  assert.equal((await summary.snapshot(today)).budget.cashCents, 50000);
+  assert.equal((await summary.snapshot('2027-02-20')).flows.consumptionCents, 0);
+});
+
+test('C29 crédito arquivado mantém dívida; quitação e estorno não viram consumo', async (t) => {
+  const { session, income, repo, card, account, payments } = await occurrenceFixture(t);
+  const today = '2027-02-05';
+  const summary = new FinancialSummaryRepository(session);
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 50000 }, today);
+  const purchase = await repo.create(
+    { ...sampleExpense, date: today, paymentMethod: 'credit', cardId: card.id, amountCents: 20000 },
+    today,
+  );
+  await new CreditCardRepository(session).setArchived(card.id, true);
+  let snapshot = await summary.snapshot(today);
+  assert.equal(snapshot.credit.availableCents, 0);
+  assert.equal(snapshot.credit.archivedDebtCents, 20000);
+  assert.equal(snapshot.credit.debtCents, 20000);
+  assert.equal(snapshot.netWorthCents, 30000);
+  const payment = await payments.pay(
+    {
+      invoiceId: purchase.invoiceId,
+      accountId: account.id,
+      effectiveOn: today,
+      expectedCents: 20000,
+      previousId: null,
+    },
+    today,
+  );
+  snapshot = await summary.snapshot(today);
+  assert.equal(snapshot.credit.debtCents, 0);
+  assert.equal(snapshot.flows.consumptionCents, 20000);
+  assert.equal(snapshot.flows.invoicePaymentCents, 20000);
+  assert.equal(snapshot.budget.cashCents, 30000);
+  assert.equal(snapshot.netWorthCents, 30000);
+  await payments.undo(purchase.invoiceId, payment.id);
+  snapshot = await summary.snapshot(today);
+  assert.equal(snapshot.flows.invoicePaymentCents, 0);
+  assert.equal(snapshot.budget.cashCents, 50000);
+  assert.equal(snapshot.credit.debtCents, 20000);
+});
+
+test('C29 metas, classificação de aporte e resgate refletem dados confirmados sem alterar patrimônio', async (t) => {
+  const { session, db, today, investments, aporte, a, set } = await allocationFixture(t);
+  const summary = new FinancialSummaryRepository(session);
+  const before = await summary.snapshot(today);
+  await set(aporte.id, [allocationEntry(a, 40000)]);
+  let snapshot = await summary.snapshot(today);
+  assert.equal(snapshot.investments.allocatedCents, 40000);
+  assert.equal(snapshot.investments.unallocatedCents, 60000);
+  assert.equal(
+    snapshot.investments.goals.find((item) => item.goal.id === a.id).status,
+    'Concluída',
+  );
+  assert.equal(snapshot.netWorthCents, before.netWorthCents);
+  assert.equal(snapshot.flows.contributionCents, 100000);
+  const r = await investments.redeem(redemptionInput(aporte, 80000), today);
+  snapshot = await summary.snapshot(today);
+  assert.equal(snapshot.investments.netCapitalCents, 20000);
+  assert.equal(snapshot.investments.allocatedCents, 20000);
+  assert.equal(snapshot.investments.unallocatedCents, 0);
+  assert.equal(snapshot.flows.redemptionCents, 80000);
+  assert.equal(snapshot.flows.incomeCents, 0);
+  assert.equal(snapshot.netWorthCents, before.netWorthCents);
+  const tables = [
+    'income',
+    'expenses',
+    'investment_redemptions',
+    'investment_allocations',
+    'fixed_expense_occurrences',
+    'invoice_payments',
+  ];
+  const counts = await Promise.all(tables.map((table) => count(db, table)));
+  assert.deepEqual(await summary.snapshot(today), snapshot);
+  assert.deepEqual(await Promise.all(tables.map((table) => count(db, table))), counts);
+  await investments.cancelRedemption(r.id, r.version);
+  assert.equal((await summary.snapshot(today)).investments.netCapitalCents, 100000);
+  assert.equal((await summary.snapshot(today)).investments.allocatedCents, 20000);
+});
+
+test('C29 fixos ainda não materializados não são criados na leitura; reserva de crédito é zero', async (t) => {
+  const { session, db, fixed, occurrences, card } = await occurrenceFixture(t);
+  const today = '2027-02-05';
+  await fixed.create(monthly, '2027-01-20');
+  await fixed.create(
+    { ...monthly, name: 'Fixo crédito', paymentMethod: 'credit', cardId: card.id, accountId: null },
+    '2027-01-20',
+  );
+  const summary = new FinancialSummaryRepository(session);
+  assert.equal((await summary.snapshot(today)).fixed.plannedCents, 0);
+  assert.equal(await count(db, 'fixed_expense_occurrences'), 0);
+  await occurrences.listForCycle(today, today);
+  const snapshot = await summary.snapshot(today);
+  assert.equal(snapshot.fixed.plannedCents, 20000);
+  assert.equal(snapshot.fixed.pendingCreditCents, 10000);
+  assert.equal(snapshot.budget.reservedCents, 10000);
+  assert.equal(snapshot.credit.debtCents, 0);
+  assert.equal(await count(db, 'expenses'), 0);
+});
+
+test('C29 aporte no crédito em ciclo anterior e quitação no ciclo atual têm efeitos distintos', async (t) => {
+  const { session, income, card, account, payments } = await occurrenceFixture(t);
+  const today = '2027-02-25';
+  const summary = new FinancialSummaryRepository(session);
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 200000 }, today);
+  const investments = new InvestmentRepository(session);
+  const aporte = await investments.contribute(
+    { ...contributionInput, paymentMethod: 'credit', cardId: card.id, amountCents: 60000 },
+    today,
+  );
+  const prior = await summary.snapshot('2027-02-19');
+  assert.equal(prior.flows.creditContributionCents, 60000);
+  assert.equal(prior.budget.cashCents, 200000);
+  assert.equal(prior.netWorthCents, 200000);
+  const payment = await payments.pay(
+    {
+      invoiceId: aporte.invoiceId,
+      accountId: account.id,
+      effectiveOn: today,
+      expectedCents: 60000,
+      previousId: null,
+    },
+    today,
+  );
+  let snapshot = await summary.snapshot(today);
+  assert.equal(snapshot.flows.contributionCents, 0);
+  assert.equal(snapshot.flows.invoicePaymentCents, 60000);
+  assert.equal(snapshot.budget.cashCents, 140000);
+  assert.equal(snapshot.investments.netCapitalCents, 60000);
+  assert.equal(snapshot.netWorthCents, 200000);
+  await payments.correct(
+    {
+      invoiceId: aporte.invoiceId,
+      accountId: account.id,
+      effectiveOn: '2027-02-19',
+      expectedCents: 60000,
+      previousId: payment.id,
+    },
+    today,
+  );
+  snapshot = await summary.snapshot(today);
+  assert.equal(snapshot.flows.invoicePaymentCents, 0);
+  assert.equal(snapshot.budget.cashCents, 140000);
+  assert.equal(snapshot.netWorthCents, 200000);
 });

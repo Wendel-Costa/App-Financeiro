@@ -263,6 +263,15 @@ export async function reconcileFixedOccurrences(
   return { created, posted, warnings };
 }
 
+export async function readCycleOccurrences(db: DatabaseReader, cycleStart: string) {
+  return (
+    await db.getAllAsync<Row>(
+      `SELECT * FROM fixed_expense_schedule WHERE cycleStart=? AND state<>'withdrawn' ORDER BY dueDate,name,id`,
+      cycleStart,
+    )
+  ).map(convert);
+}
+
 export class FixedOccurrenceRepository {
   constructor(private readonly session: DatabaseSession) {}
   reconcile(today: string) {
@@ -275,13 +284,7 @@ export class FixedOccurrenceRepository {
     return this.session.transaction(async (db) => {
       await schedule(db, today);
       const cycle = resolveFinancialCycle(date, await readRules(db));
-      const items = (
-        await db.getAllAsync<Row>(
-          `SELECT * FROM fixed_expense_schedule
-        WHERE cycleStart=? AND state<>'withdrawn' ORDER BY dueDate,name,id`,
-          cycle.start,
-        )
-      ).map(convert);
+      const items = await readCycleOccurrences(db, cycle.start);
       return { cycle, items, ...summarizeOccurrences(items, today) };
     });
   }
@@ -323,14 +326,11 @@ export class FixedOccurrenceRepository {
         today,
         cycle.start,
       );
-      const reserves = await db.getAllAsync<{ reservedCents: number }>(
-        "SELECT reservedCents FROM fixed_expense_schedule WHERE cycleStart=? AND state='pending'",
-        cycle.start,
+      const { reservedCents } = summarizeOccurrences(
+        await readCycleOccurrences(db, cycle.start),
+        today,
       );
-      return {
-        cycle,
-        ...withFixedReserves(cash, outflows, sumCents(reserves.map((row) => row.reservedCents))),
-      };
+      return { cycle, ...withFixedReserves(cash, outflows, reservedCents) };
     });
   }
 
