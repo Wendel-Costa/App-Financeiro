@@ -329,3 +329,7 @@ com execução atômica e atualização das telas após confirmação. Veja
 O C32 apresenta a Home por meio de `FinancialSummaryRepository.dashboard`,
 reutilizando os cálculos do motor e uma leitura serializada para o ciclo. Veja
 [dashboard](dashboard.md).
+
+O C33 acrescenta consultas de relatórios somente de leitura em `features/reports`.
+Reutiliza os leitores de caixa e classificação do motor e prepara séries temporais
+por dia, mês ou ciclo sem depender da interface. Consulte [relatórios](relatorios.md).

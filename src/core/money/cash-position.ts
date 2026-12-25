@@ -4,9 +4,10 @@ import { readFinancialMovements, summarizeMovements } from './financial-movement
 import { addCents } from './money';
 import { calculateCycleCarryover, type CycleCashSource } from './cycle-carryover';
 
-/** Cash is anchored at the opening balance; earlier records are already reflected in it.
- * Cycle activity remains available separately, including explicit retroactive records. */
-export async function readCashDetails(db: DatabaseReader, today: string, cycleStart?: string) {
+/** Shared reader of cash and the exact movements in the requested interval.
+ * Earlier records are already reflected in the opening balance; they remain
+ * visible as gross activity, but must not be counted again toward cash. */
+export async function readCashActivity(db: DatabaseReader, today: string, cycleStart?: string) {
   const end = parseFinancialDate(today);
   const cycle = cycleStart ? parseFinancialDate(cycleStart) : undefined;
   if (cycle && cycle > end)
@@ -23,7 +24,8 @@ export async function readCashDetails(db: DatabaseReader, today: string, cycleSt
       : (opening?.start_date ?? cycle);
   const rows = start ? await readFinancialMovements(db, start, end) : [];
   const tracked = opening ? rows.filter((row) => row.day >= opening.start_date) : rows;
-  const cycleFlows = summarizeMovements(rows.filter((row) => row.day >= (cycle ?? start ?? end)));
+  const movements = rows.filter((row) => row.day >= (cycle ?? start ?? end));
+  const cycleFlows = summarizeMovements(movements);
   const trackedCycle = summarizeMovements(
     cycle ? tracked.filter((row) => row.day >= cycle) : tracked,
   );
@@ -45,12 +47,21 @@ export async function readCashDetails(db: DatabaseReader, today: string, cycleSt
     trackedCycle.outflowsCents,
   );
   return {
-    opening: opening ? { startDate: opening.start_date, amountCents: opening.amount_cents } : null,
-    cashCents: position.closingCashCents,
-    carryover: cycle ? position : null,
-    outflowsCents: trackedCycle.outflowsCents,
-    cycleFlows,
+    movements,
+    cash: {
+      opening: opening
+        ? { startDate: opening.start_date, amountCents: opening.amount_cents }
+        : null,
+      cashCents: position.closingCashCents,
+      carryover: cycle ? position : null,
+      outflowsCents: trackedCycle.outflowsCents,
+      cycleFlows,
+    },
   };
+}
+
+export async function readCashDetails(db: DatabaseReader, today: string, cycleStart?: string) {
+  return (await readCashActivity(db, today, cycleStart)).cash;
 }
 
 export async function readCashPosition(db: DatabaseReader, today: string, cycleStart?: string) {

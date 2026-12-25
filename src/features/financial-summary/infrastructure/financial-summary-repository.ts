@@ -1,7 +1,7 @@
 import type { DatabaseReader, DatabaseSession } from '../../../core/database/database';
 import { parseFinancialDate } from '../../../core/dates/dates';
 import { readCashDetails, type CashDetails } from '../../../core/money/cash-position';
-import { requireNonNegativeCents } from '../../../core/money/money';
+import { readConsumptionCategories } from '../../expenses/infrastructure/expense-aggregates';
 import { creditOverview } from '../../credit-cards/domain/credit-overview';
 import { readInvoiceSummaries } from '../../credit-invoices/infrastructure/credit-invoice-repository';
 import { readCards } from '../../credit-cards/infrastructure/credit-card-repository';
@@ -72,20 +72,7 @@ export class FinancialSummaryRepository {
       const through = closed ? selected.endInclusive : date;
       const cash = await readCashDetails(db, through, selected.start);
       if (!cash.carryover) throw new Error('Transporte de saldo do ciclo indisponível.');
-      // Consumption only; contributions and invoice settlements are not consumption.
-      // Both credit and cash purchases are assigned by purchase date.
-      const rows = await db.getAllAsync<{ id: string; name: string; amountCents: number }>(
-        `SELECT c.id,c.name,SUM(e.amount_cents) AS amountCents
-         FROM expenses e JOIN categories c ON c.id=e.category_id
-         WHERE e.cancelled=0 AND e.kind='expense' AND e.date BETWEEN ? AND ?
-         GROUP BY c.id,c.name ORDER BY amountCents DESC,c.name,c.id`,
-        selected.start,
-        through,
-      );
-      const categories = rows.map((row) => ({
-        ...row,
-        amountCents: requireNonNegativeCents(row.amountCents),
-      }));
+      const categories = await readConsumptionCategories(db, selected.start, through);
       const current = closed ? null : await readSummary(db, date, selected, cash);
       const invoices = current
         ? creditOverview(

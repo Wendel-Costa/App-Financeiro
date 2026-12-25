@@ -55,7 +55,7 @@ carteira e metas já validadas, sem duplicar fórmulas nas futuras telas.
 A leitura representa o estado atual, não uma auditoria histórica de revisões de
 cartões, metas, alocações ou ocorrências. Para reservas atualizadas, as automações
 devem ter reconciliado previamente o ciclo pelo [coordenador central do C31](automacoes-financeiras.md). O transporte de caixa do C30 é calculado, não persistido como lançamento.
-O [dashboard (C32)](dashboard.md) utiliza a consulta consolidada e acrescenta consumo por categoria e faturas. Relatórios históricos completos ficam para o C33. O banco permanece na versão 18.
+O [dashboard (C32)](dashboard.md) utiliza a consulta consolidada e acrescenta consumo por categoria e faturas. A [infraestrutura de relatórios históricos (C33)](relatorios.md) lê os mesmos movimentos e calcula séries por período. A interface e os gráficos ficam para o C34. O banco permanece na versão 18.
 
 ## Transporte entre ciclos — C30
 

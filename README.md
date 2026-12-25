@@ -298,6 +298,7 @@ nas etapas correspondentes.
 - [Arquitetura](docs/arquitetura.md).
 - [Acompanhamento do desenvolvimento](docs/desenvolvimento.md).
 - [Dashboard da Home](docs/dashboard.md).
+- [Consultas de relatórios](docs/relatorios.md).
 
 Outros documentos serão adicionados conforme a implementação
 dos respectivos módulos.
@@ -306,7 +307,7 @@ dos respectivos módulos.
 
 - O aplicativo ainda está em desenvolvimento.
 - A Home consolidada e as cinco abas estão implementadas.
-- Relatórios, gráficos e mecanismos de backup/restauração ainda serão desenvolvidos.
+- As consultas de relatórios estão implementadas; a interface, os gráficos e os mecanismos de backup/restauração ainda serão desenvolvidos.
 - O APK de distribuição ainda não foi gerado.
 
 ## Autoria

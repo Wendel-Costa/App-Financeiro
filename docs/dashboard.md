@@ -33,8 +33,8 @@ O retorno ao atual é explícito. A consulta usa a data limite do ciclo,
 com os movimentos realizados e corrigidos no SQLite. O saldo de fechamento
 é caixa, não uma reconstrução histórica de reservas. Previsões, posição
 de crédito, fixos pendentes, investimentos e metas atuais não são exibidos
-como se existissem historicamente. Relatórios e gráficos abrangentes
-ficam para C33/C34.
+como se existissem historicamente. As [consultas de relatórios (C33)](relatorios.md) ampliam a cobertura dos
+períodos. A interface e os gráficos ficam para o C34.
 
 ## Atualização
 
