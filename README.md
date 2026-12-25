@@ -279,8 +279,7 @@ Os dados financeiros serão armazenados localmente no dispositivo.
 Planilhas pessoais, bancos de dados, backups e credenciais
 não deverão ser incluídos no repositório Git.
 
-O armazenamento financeiro utiliza SQLite local. A exportação de backup TXT já
-está disponível nas configurações; a restauração será implementada posteriormente.
+O armazenamento financeiro utiliza SQLite local. A exportação e a restauração validada de backup TXT estão disponíveis nas configurações. Antes de substituir os dados, a restauração exige confirmação e uma cópia de segurança verificada.
 
 ## Distribuição
 
@@ -308,7 +307,7 @@ dos respectivos módulos.
 
 - O aplicativo ainda está em desenvolvimento.
 - A Home consolidada e as cinco abas estão implementadas.
-- Os relatórios por ciclo e período personalizado, com gráficos, estão implementados. A exportação de backup TXT está implementada; a restauração ainda será desenvolvida.
+- Os relatórios por ciclo e período personalizado, com gráficos, estão implementados. A exportação e a restauração atômica de backup TXT estão implementadas; a conversão da planilha original será desenvolvida no C37.
 - O APK de distribuição ainda não foi gerado.
 
 ## Autoria

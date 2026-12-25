@@ -343,3 +343,12 @@ O C35 introduz `features/backups`: manifesto do formato lógico versionado,
 repositório de exportação e serviço de arquivos Android separado da persistência.
 `DatabaseSession.readSnapshot` serializa e mantém a transação de leitura;
 o TXT completo é produzido sem alterar o banco. Consulte [backup](backup.md).
+
+
+O C36 acrescenta a restauração de backups no mesmo esquema lógico:
+validação estrita do JSON, reconstrução isolada em SQLite temporário e
+resumo anterior à confirmação. A substituição usa a fila de escrita de
+`DatabaseSession`, inclui um snapshot de segurança salvo e verificado
+antes de alterar dados e é atômica, inclusive na recriação dos triggers
+oficiais. O banco não é apagado nem substituído fisicamente. Após o
+commit, as telas são remontadas para descartar estados anteriores.

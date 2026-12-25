@@ -33,6 +33,7 @@
     "src/features/financial-summary/infrastructure/financial-summary-repository.ts",
     "src/features/automations/infrastructure/financial-automation-service.ts",
     "src/features/reports/infrastructure/financial-report-repository.ts",
-    "src/features/backups/infrastructure/backup-repository.ts"
+    "src/features/backups/infrastructure/backup-repository.ts",
+    "src/features/backups/infrastructure/restore-repository.ts"
   ]
 }

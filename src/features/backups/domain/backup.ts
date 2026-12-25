@@ -1,5 +1,10 @@
 import type { SqlValue } from '../../../core/database/database';
-import { BACKUP_SCHEMA, BACKUP_SCHEMA_VERSION, BACKUP_TABLES, type BackupTable } from './backup-schema';
+import {
+  BACKUP_SCHEMA,
+  BACKUP_SCHEMA_VERSION,
+  BACKUP_TABLES,
+  type BackupTable,
+} from './backup-schema';
 
 export const BACKUP_FORMAT = 'financeiro-backup';
 export const BACKUP_FORMAT_VERSION = 1;
@@ -58,7 +63,8 @@ export function createBackupDocument(
   if (sequence !== null && (!Number.isSafeInteger(sequence) || sequence < 0))
     throw new Error('Sequência SQLite incompatível.');
   const maximum = checked.investment_allocations.reduce(
-    (max, row) => Math.max(max, row.id as number), 0,
+    (max, row) => Math.max(max, row.id as number),
+    0,
   );
   if ((sequence ?? 0) < maximum) throw new Error('Sequência de alocações incompatível.');
   return {
@@ -75,8 +81,11 @@ export function createBackupDocument(
 
 export function backupFileName(document: Pick<BackupDocument, 'exportedAt'>): string {
   const date = document.exportedAt;
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(date) ||
-      !Number.isFinite(Date.parse(date)) || new Date(date).toISOString() !== date)
+  if (
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(date) ||
+    !Number.isFinite(Date.parse(date)) ||
+    new Date(date).toISOString() !== date
+  )
     throw new Error('Data de exportação inválida.');
   return `financeiro_backup_${date.replace(/[:.]/g, '-')}.txt`;
 }

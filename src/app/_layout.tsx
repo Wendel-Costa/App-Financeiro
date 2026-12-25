@@ -28,6 +28,7 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="configuracoes" options={{ title: 'Configurações' }} />
           <Stack.Screen name="backup" options={{ title: 'Backup' }} />
+          <Stack.Screen name="restaurar-backup" options={{ title: 'Restaurar backup' }} />
           <Stack.Screen name="categorias" options={{ title: 'Categorias' }} />
           <Stack.Screen name="contas" options={{ title: 'Contas e bancos' }} />
           <Stack.Screen name="fatura" options={{ title: 'Fatura' }} />

@@ -1,5 +1,13 @@
 import { openDatabaseAsync } from 'expo-sqlite';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  Fragment,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react';
 import { ActivityIndicator, Alert, AppState, StyleSheet, View } from 'react-native';
 
 import { AppButton } from '../../shared/components/AppButton';
@@ -14,6 +22,11 @@ import {
 import { DATABASE_NAME, DatabaseSession, initializeDatabase } from './database';
 
 const DatabaseContext = createContext<DatabaseSession | null>(null);
+const RestoreRefreshContext = createContext<() => void>(() => undefined);
+
+export function useRestoreRefresh(): () => void {
+  return useContext(RestoreRefreshContext);
+}
 
 type DatabaseState =
   { status: 'loading' } | { status: 'ready'; session: DatabaseSession } | { status: 'error' };
@@ -21,6 +34,8 @@ type DatabaseState =
 export function DatabaseProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<DatabaseState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const [viewGeneration, setViewGeneration] = useState(0);
+  const refreshAfterRestore = useCallback(() => setViewGeneration((value) => value + 1), []);
 
   useEffect(() => {
     let disposed = false;
@@ -128,7 +143,13 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
     );
   }
 
-  return <DatabaseContext.Provider value={state.session}>{children}</DatabaseContext.Provider>;
+  return (
+    <DatabaseContext.Provider value={state.session}>
+      <RestoreRefreshContext.Provider value={refreshAfterRestore}>
+        <Fragment key={viewGeneration}>{children}</Fragment>
+      </RestoreRefreshContext.Provider>
+    </DatabaseContext.Provider>
+  );
 }
 
 export function useDatabase(): DatabaseSession {

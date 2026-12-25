@@ -7,7 +7,16 @@ import { Alert } from 'react-native';
 
 import RootLayout from '../../src/app/_layout';
 import BackupRoute from '../../src/app/backup';
+import RestoreRoute from '../../src/app/restaurar-backup';
+import { pickAndPrepareRestore } from '../../src/features/backups/infrastructure/restore-files';
+import { RestoreRepository } from '../../src/features/backups/infrastructure/restore-repository';
+import { createBackupDocument, type BackupTables } from '../../src/features/backups/domain/backup';
+import { BACKUP_TABLES } from '../../src/features/backups/domain/backup-schema';
+import { BackupValidationError, summarizeBackup } from '../../src/features/backups/domain/restore';
+import type { Directory } from 'expo-file-system';
 import {
+  pickBackupFolder,
+  writeBackupToFolder,
   saveBackupToFolder,
   shareBackupFile,
 } from '../../src/features/backups/infrastructure/backup-files';
@@ -118,6 +127,7 @@ jest.mock('../../src/features/reports/infrastructure/financial-report-repository
 jest.mock('../../src/core/database/DatabaseProvider', () => ({
   DatabaseProvider: ({ children }: { children: ReactNode }) => children,
   useDatabase: () => null,
+  useRestoreRefresh: () => jest.fn(),
 }));
 
 jest.mock('../../src/features/automations/infrastructure/financial-automation-service', () => {
@@ -333,6 +343,8 @@ jest.mock('../../src/features/expenses/infrastructure/expense-repository', () =>
 }));
 
 jest.mock('../../src/features/backups/infrastructure/backup-files', () => ({
+  pickBackupFolder: jest.fn(async () => ({})),
+  writeBackupToFolder: jest.fn(async () => 'backup.txt'),
   saveBackupToFolder: jest.fn(async () => ({
     status: 'saved',
     fileName: 'financeiro_backup_test.txt',
@@ -342,6 +354,17 @@ jest.mock('../../src/features/backups/infrastructure/backup-files', () => ({
     fileName: 'financeiro_backup_test.txt',
   })),
   IncompleteBackupError: class extends Error {},
+}));
+
+jest.mock('../../src/features/backups/infrastructure/restore-files', () => ({
+  pickAndPrepareRestore: jest.fn(),
+}));
+jest.mock('../../src/features/backups/infrastructure/restore-repository', () => ({
+  RestoreRepository: class {
+    async restore() {
+      throw new Error('Restauração não configurada.');
+    }
+  },
 }));
 
 const routes = {
@@ -354,6 +377,7 @@ const routes = {
   '(tabs)/investimentos': InvestmentsRoute,
   configuracoes: SettingsRoute,
   backup: BackupRoute,
+  'restaurar-backup': RestoreRoute,
   categorias: CategoriesRoute,
   contas: AccountsRoute,
   cartoes: CardsRoute,
@@ -2909,5 +2933,100 @@ describe('Exportação de backup — C35', () => {
     await act(async () => finish?.());
     expect(await screen.findByText(/Backup TXT salvo na pasta escolhida/)).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Compartilhar backup' })).not.toBeDisabled();
+  });
+});
+
+describe('Restauração de backup — C36', () => {
+  const document = createBackupDocument(
+    Object.fromEntries(BACKUP_TABLES.map((table) => [table, []])) as unknown as BackupTables,
+    null,
+    '0.1.0',
+    new Date('2027-02-10T15:00:00Z'),
+  );
+  const prepared = { document, summary: summarizeBackup(document) };
+  const choose = async () => {
+    jest.mocked(pickAndPrepareRestore).mockResolvedValueOnce(prepared);
+    await fireEvent.press(screen.getByRole('button', { name: 'Selecionar backup TXT' }));
+    expect(await screen.findByText('Arquivo validado')).toBeOnTheScreen();
+  };
+
+  it('abre importação, recusa arquivo inválido e permite descartar a seleção', async () => {
+    jest
+      .mocked(pickAndPrepareRestore)
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new BackupValidationError('Backup inválido.'));
+    await renderRouter(routes, { initialUrl: '/backup' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Importar backup TXT' }));
+    await waitFor(() => expect(screen).toHavePathname('/restaurar-backup'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Selecionar backup TXT' }));
+    expect(await screen.findByText(/Nenhum arquivo selecionado/)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Selecionar backup TXT' }));
+    expect(await screen.findByText('Backup inválido.')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Restaurar dados deste backup' })).toBeNull();
+    await choose();
+    expect(screen.getByText('0 registros')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Descartar seleção' }));
+    expect(screen.queryByText('Arquivo validado')).toBeNull();
+  });
+
+  it('exige confirmação e uma pasta de segurança antes de chamar a restauração', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const restore = jest.spyOn(RestoreRepository.prototype, 'restore');
+    jest.mocked(pickBackupFolder).mockResolvedValueOnce(null);
+    await renderRouter(routes, { initialUrl: '/restaurar-backup' });
+    await choose();
+    await fireEvent.press(screen.getByRole('button', { name: 'Restaurar dados deste backup' }));
+    expect(alert).toHaveBeenCalledWith(
+      'Substituir todos os dados?',
+      expect.any(String),
+      expect.any(Array),
+      expect.any(Object),
+    );
+    expect(restore).not.toHaveBeenCalled();
+    await act(async () =>
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((b) => b.text === 'Cancelar')
+        ?.onPress?.(),
+    );
+    expect(pickBackupFolder).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Restaurar dados deste backup' }));
+    await act(async () =>
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((b) => b.text === 'Restaurar')
+        ?.onPress?.(),
+    );
+    expect(await screen.findByText(/Pasta de segurança não selecionada/)).toBeOnTheScreen();
+    expect(restore).not.toHaveBeenCalled();
+    expect(screen.getByText('Arquivo validado')).toBeOnTheScreen();
+    alert.mockRestore();
+  });
+
+  it('salva segurança antes de informar sucesso e volta à Home', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const restore = jest
+      .spyOn(RestoreRepository.prototype, 'restore')
+      .mockImplementation(async (_prepared, _appVersion, saveSafety) => {
+        await saveSafety(document);
+      });
+    jest.mocked(pickBackupFolder).mockResolvedValueOnce({} as Directory);
+    await renderRouter(routes, { initialUrl: '/backup' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Importar backup TXT' }));
+    await choose();
+    await fireEvent.press(screen.getByRole('button', { name: 'Restaurar dados deste backup' }));
+    await act(async () =>
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((b) => b.text === 'Restaurar')
+        ?.onPress?.(),
+    );
+    await waitFor(() =>
+      expect(alert).toHaveBeenCalledWith('Backup restaurado', expect.any(String)),
+    );
+    expect(writeBackupToFolder).toHaveBeenCalledWith(expect.any(Object), document);
+    expect(restore).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen).toHavePathname('/'));
+    alert.mockRestore();
   });
 });

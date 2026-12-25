@@ -1,3 +1,7 @@
+import {
+  prepareRestore,
+  RestoreRepository,
+} from '../build/database-tests/features/backups/infrastructure/restore-repository.js';
 import { BackupRepository } from '../build/database-tests/features/backups/infrastructure/backup-repository.js';
 import {
   BACKUP_SCHEMA,
@@ -4521,7 +4525,7 @@ test('C35 exporta banco inicializado completo, inclusive tabelas vazias, sem gra
   assert.equal(await count(db, 'schema_migrations'), 18);
 });
 
-test('C35 copia todos os registros, campos, vínculos, históricos e sequência sem alterar o banco', async (t) => {
+async function populatedBackupFixture(t) {
   const {
     db,
     session,
@@ -4584,6 +4588,11 @@ test('C35 copia todos os registros, campos, vínculos, históricos e sequência 
   await allocations.replace(aporte.id, today, editor.token, [allocationEntry(goal, 20000)]);
   await investments.redeem(redemptionInput(aporte, 10000), today);
   await new CategoryRepository(session).setArchived(sampleExpense.categoryId, true);
+  return { db, session, card, entry, expense, occurrences, payments, account, charged, purchase };
+}
+
+test('C35 copia todos os registros, campos, vínculos, históricos e sequência sem alterar o banco', async (t) => {
+  const { db, session, card, entry, expense } = await populatedBackupFixture(t);
   const snapshot = async () => {
     const result = {};
     for (const table of BACKUP_TABLES) {
@@ -4693,4 +4702,162 @@ test('C35 recusa histórico de migração incompatível ou valor inteiro sem pre
   );
   await assert.rejects(backup.create('0.1.0'));
   assert.equal(await session.read((db) => count(db, 'financial_cycle_rules')), 1);
+});
+
+const prepareText = (text) => prepareRestore(text, async () => open(':memory:'));
+const contents = ({ tables, sequences }) => ({ tables, sequences });
+
+test('C36 restaura todos os dados e sequências, com cópia prévia e proteções originais', async (t) => {
+  const source = await populatedBackupFixture(t);
+  await source.db.runAsync("UPDATE sqlite_sequence SET seq=75 WHERE name='investment_allocations'");
+  const document = await new BackupRepository(source.session).create('0.1.0');
+  const prepared = await prepareText(serializeBackup(document));
+  assert.equal(prepared.summary.total, Object.values(document.tables).flat().length);
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  await put(db, 'original', 'dados que serão substituídos');
+  const session = new DatabaseSession(db);
+  const backup = new BackupRepository(session);
+  const before = await backup.create('0.1.0');
+  const triggers = await db.getAllAsync(
+    "SELECT name,sql FROM sqlite_schema WHERE type='trigger' ORDER BY name",
+  );
+  let saved;
+  await new RestoreRepository(session).restore(prepared, '0.1.0', async (snapshot) => {
+    saved = snapshot;
+    assert.equal(await count(db, 'expenses'), 0);
+  });
+  assert.deepEqual(contents(saved), contents(before));
+  assert.deepEqual(contents(await backup.create('0.1.0')), contents(document));
+  assert.deepEqual(
+    await db.getAllAsync("SELECT name,sql FROM sqlite_schema WHERE type='trigger' ORDER BY name"),
+    triggers,
+  );
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+  assert.equal(await count(db, 'schema_migrations'), 18);
+  await assert.rejects(db.execAsync('DELETE FROM invoice_payments'));
+});
+
+test('C36 falha ao salvar segurança ou inserir um registro sem substituir dados', async (t) => {
+  const source = await populatedBackupFixture(t);
+  const prepared = await prepareText(
+    serializeBackup(await new BackupRepository(source.session).create('0.1.0')),
+  );
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  await put(db, 'original', '1');
+  let inject = false;
+  const session = new DatabaseSession({
+    ...db,
+    async runAsync(sql, ...params) {
+      if (inject && sql.startsWith('INSERT INTO "expenses"')) throw new Error('falha de escrita');
+      return db.runAsync(sql, ...params);
+    },
+  });
+  const backup = new BackupRepository(session);
+  const repository = new RestoreRepository(session);
+  const before = await backup.create('0.1.0');
+  const triggers = await db.getAllAsync(
+    "SELECT name,sql FROM sqlite_schema WHERE type='trigger' ORDER BY name",
+  );
+  await assert.rejects(
+    repository.restore(prepared, '0.1.0', async () => {
+      throw new Error('falha no arquivo');
+    }),
+    /falha no arquivo/,
+  );
+  assert.deepEqual(contents(await backup.create('0.1.0')), contents(before));
+  let saved;
+  inject = true;
+  await assert.rejects(
+    repository.restore(prepared, '0.1.0', async (snapshot) => {
+      saved = snapshot;
+    }),
+    /falha de escrita/,
+  );
+  inject = false;
+  assert.deepEqual(contents(saved), contents(before));
+  assert.deepEqual(contents(await backup.create('0.1.0')), contents(before));
+  assert.deepEqual(
+    await db.getAllAsync("SELECT name,sql FROM sqlite_schema WHERE type='trigger' ORDER BY name"),
+    triggers,
+  );
+  await repository.restore(prepared, '0.1.0', async () => {});
+  assert.deepEqual(contents(await backup.create('0.1.0')), contents(prepared.document));
+});
+
+test('C36 valida vínculos, restrições, históricos e valores no SQLite isolado', async (t) => {
+  const source = await populatedBackupFixture(t);
+  const original = await new BackupRepository(source.session).create('0.1.0');
+  const mutations = [
+    (doc) => {
+      doc.tables.expenses[0].category_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+    },
+    (doc) => {
+      doc.tables.expenses[0].amount_cents = -1;
+    },
+    (doc) => {
+      doc.tables.invoice_payments.find((row) => row.action === 'undo').amount_cents += 1;
+    },
+    (doc) => {
+      doc.tables.investment_allocations[0].amount_cents = 999999999;
+    },
+    (doc) => {
+      doc.sequences.investment_allocations = 0;
+    },
+    (doc) => {
+      doc.tables.credit_cards[0].name_key = 'inconsistente';
+    },
+  ];
+  for (const mutate of mutations) {
+    const copy = JSON.parse(serializeBackup(original));
+    mutate(copy);
+    await assert.rejects(prepareText(JSON.stringify(copy)), { name: 'BackupValidationError' });
+  }
+  assert.deepEqual(
+    contents(await new BackupRepository(source.session).create('0.1.0')),
+    contents(original),
+  );
+});
+
+test('C36 aceita backups com pagamentos ativos e cobrança fixa quitada', async (t) => {
+  const source = await populatedBackupFixture(t);
+  const today = '2027-02-10';
+  await new CategoryRepository(source.session).setArchived(sampleExpense.categoryId, false);
+  const item = (await source.occurrences.listForCycle(today, today)).items[0];
+  assert.ok(item);
+  await source.occurrences.pay(item, today, today);
+  await source.payments.pay(
+    {
+      invoiceId: source.charged.invoiceId,
+      accountId: source.account.id,
+      effectiveOn: '2027-01-25',
+      expectedCents: source.purchase.amountCents,
+      previousId: (await source.payments.history(source.charged.invoiceId))[0].id,
+    },
+    today,
+  );
+  const doc = await new BackupRepository(source.session).create('0.1.0');
+  const prepared = await prepareText(serializeBackup(doc));
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  await new RestoreRepository(session).restore(prepared, '0.1.0', async () => {});
+  assert.deepEqual(contents(await new BackupRepository(session).create('0.1.0')), contents(doc));
+});
+
+test('C36 restaura banco sem movimentações e limpa a sequência quando não inicializada', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const document = await new BackupRepository(new DatabaseSession(db)).create('0.1.0');
+  const source = await populatedBackupFixture(t);
+  await new RestoreRepository(source.session).restore(
+    await prepareText(serializeBackup(document)),
+    '0.1.0',
+    async () => {},
+  );
+  assert.deepEqual(
+    contents(await new BackupRepository(source.session).create('0.1.0')),
+    contents(document),
+  );
 });

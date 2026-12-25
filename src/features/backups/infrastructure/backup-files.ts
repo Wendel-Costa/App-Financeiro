@@ -1,11 +1,15 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { BACKUP_MIME_TYPE, backupFileName, serializeBackup, type BackupDocument } from '../domain/backup';
+import {
+  BACKUP_MIME_TYPE,
+  backupFileName,
+  serializeBackup,
+  type BackupDocument,
+} from '../domain/backup';
 
 type CreateBackup = () => Promise<BackupDocument>;
 export type BackupDelivery =
-  | { status: 'saved' | 'shared'; fileName: string }
-  | { status: 'cancelled' | 'unavailable' };
+  { status: 'saved' | 'shared'; fileName: string } | { status: 'cancelled' | 'unavailable' };
 
 export class IncompleteBackupError extends Error {
   constructor() {
@@ -14,7 +18,9 @@ export class IncompleteBackupError extends Error {
 }
 
 function pickerCancelled(error: unknown): boolean {
-  return !!error && typeof error === 'object' && 'code' in error && error.code === 'ERR_PICKER_CANCELLED';
+  return (
+    !!error && typeof error === 'object' && 'code' in error && error.code === 'ERR_PICKER_CANCELLED'
+  );
 }
 
 /** Only called for a newly created file, never an existing user's backup. */
@@ -52,21 +58,33 @@ function cleanExpiredShareFiles(directory: Directory, now: number) {
 }
 
 /** Android document picker grants access only to the user's chosen folder. */
-export async function saveBackupToFolder(create: CreateBackup): Promise<BackupDelivery> {
-  let directory: Directory;
+export async function pickBackupFolder(): Promise<Directory | null> {
   try {
-    directory = await Directory.pickDirectoryAsync();
+    return await Directory.pickDirectoryAsync();
   } catch (error) {
-    if (pickerCancelled(error)) return { status: 'cancelled' };
+    if (pickerCancelled(error)) return null;
     throw error;
   }
-  const document = await create();
+}
+
+/** A reusable verified write to an already chosen folder. SAF creates a new
+ * document; Android may disambiguate its display name. */
+export async function writeBackupToFolder(
+  directory: Directory,
+  document: BackupDocument,
+): Promise<string> {
   const fileName = backupFileName(document);
   const content = serializeBackup(document);
-  // SAF creates a new document; Android may disambiguate its display name.
   const file = directory.createFile(fileName, BACKUP_MIME_TYPE);
   await writeVerified(file, content);
-  return { status: 'saved', fileName };
+  return fileName;
+}
+
+export async function saveBackupToFolder(create: CreateBackup): Promise<BackupDelivery> {
+  const directory = await pickBackupFolder();
+  if (!directory) return { status: 'cancelled' };
+  const document = await create();
+  return { status: 'saved', fileName: await writeBackupToFolder(directory, document) };
 }
 
 /** No network transfer by the app. Only the Android system chooser receives
@@ -82,7 +100,10 @@ export async function shareBackupFile(create: CreateBackup): Promise<BackupDeliv
   const file = new File(directory, fileName);
   file.create({ overwrite: false });
   await writeVerified(file, content);
-  await Sharing.shareAsync(file.uri, { mimeType: BACKUP_MIME_TYPE, dialogTitle: 'Compartilhar backup financeiro' });
+  await Sharing.shareAsync(file.uri, {
+    mimeType: BACKUP_MIME_TYPE,
+    dialogTitle: 'Compartilhar backup financeiro',
+  });
   // expo-sharing cannot distinguish delivery from cancellation.
   return { status: 'shared', fileName };
 }

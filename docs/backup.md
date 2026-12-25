@@ -1,4 +1,4 @@
-# Backup financeiro — C35
+# Backup financeiro — C35 e C36
 
 ## Uso no Android
 
@@ -73,11 +73,41 @@ colunas, histórico de migrações e escalares são verificados; diferenças de
 esquema ou valores impossíveis de representar sem perda abortam a exportação.
 O arquivo é criado só depois de montar e serializar o documento.
 
-O C36 deve validar completamente o formato recebido, referências, invariantes
-de domínio e compatibilidade, mostrar resumo, confirmar, gerar backup de
-segurança e restaurar atomicamente. O C35 não aceita arquivos nem altera dados.
-A checagem de colunas/escalares aqui é uma garantia de exportação sem perda; não
-equivale à validação de um arquivo externo ou à implementação da restauração.
+## Importação e restauração (C36)
+
+Em Configurações → Exportar backup TXT → **Importar backup TXT**, escolha
+um arquivo local. A seleção e a validação não modificam o banco atual.
+A leitura aceita UTF-8 (com BOM opcional), no máximo 32 MiB e 150 mil registros.
+Somente o formato lógico 1, esquema 18 e moeda BRL são aceitos.
+
+A validação confere o envelope, tabelas, tipos, centavos inteiros seguros,
+datas, identificadores e sequência. Chaves JSON duplicadas não são aceitas.
+O conteúdo é reconstruído em um SQLite temporário, com as migrações oficiais;
+restrições, vínculos, históricos de quitação, gastos fixos e investimentos
+são verificados antes da apresentação do resumo. O resumo conta registros,
+inclusive arquivados e cancelados, e não apresenta um saldo estimado.
+
+A restauração exige confirmação explícita de substituição, **sem mesclar**
+os dados. Escolha uma pasta onde o backup de segurança dos dados atuais
+possa ser salvo e relido com sucesso. Se a pasta for cancelada ou o arquivo
+falhar, nenhuma substituição acontece. A operação também é recusada se a
+cópia de segurança exceder os limites do formato importável.
+
+A fila de escrita é bloqueada durante o snapshot de segurança e a troca
+dos dados, em uma única transação SQLite. Somente os triggers reconhecidos
+das migrações são suspensos dentro da transação para preservar o histórico,
+e são recriados antes da conferência final. Chaves estrangeiras, índices
+únicos e demais restrições permanecem habilitados. Não se executa SQL
+proveniente do arquivo. Uma falha desfaz a troca de dados e as alterações
+nos triggers; se o backup de segurança já tiver sido salvo, ele permanece
+disponível. Após confirmação do commit, a navegação retorna à Home e a
+interface é remontada para não reutilizar estados anteriores. As automações
+normais podem então reconciliar os dados restaurados.
+
+O arquivo é validado estruturalmente e por consistência dos dados; não há
+assinatura digital nem garantia criptográfica de autenticidade. Importe
+somente arquivos de origem confiável. A conversão da planilha original
+será tratada no C37.
 
 ## Privacidade e limites
 
@@ -107,3 +137,17 @@ Nunca inclua um backup real no Git, nos testes, nos logs ou em um pacote de cód
    cancelar e conferir que não há confirmação falsa de entrega.
 5. Voltar à Home e conferir que os saldos e lançamentos continuam inalterados,
    ressalvadas as automações normais disparadas pelo aplicativo ao receber foco.
+
+
+### Restauração
+
+6. Use um backup de teste ou um backup próprio recém-exportado; mantenha uma
+   cópia independente dos dados importantes.
+7. Selecione o arquivo, confira o resumo e descarte a seleção ou cancele a
+   confirmação. Selecione novamente e cancele a escolha de pasta de segurança.
+   Confira que os dados foram preservados.
+8. Selecione um arquivo inválido (por exemplo, TXT sem JSON). Confira a recusa
+   sem alterações no banco.
+9. Selecione o backup válido, confirme, escolha a pasta de segurança e aguarde
+   a confirmação. Confira o arquivo de segurança e as telas da Home, gastos,
+   crédito, fixos e investimentos, considerando a reconciliação normal.
