@@ -321,3 +321,7 @@ No C30, o caixa anterior é derivado do mesmo leitor e transportado com sinal
 positivo ou negativo. A consulta de caixa por ciclo aplica as vigências de
 calendário e recalcula os fechamentos a partir dos registros corrigidos, sem
 persistir saldos derivados ou criar lançamentos de transferência.
+
+O C31 concentra as rotinas programadas em um coordenador por sessão SQLite,
+com execução atômica e atualização das telas após confirmação. Veja
+[reconciliação central](automacoes-financeiras.md).

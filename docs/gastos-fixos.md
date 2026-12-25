@@ -149,3 +149,7 @@ registradas ou fixadas manualmente não reaparecem com mudança de dia.
 As demais previsões acompanham o histórico de revisões sem consumir caixa
 ou limite antes de sua materialização. A previsão não representa reservas.
 Nenhum dado financeiro de exemplo é criado.
+
+Desde o C31, a [reconciliação central](automacoes-financeiras.md) inclui o salário,
+as reservas e os pagamentos na mesma transação. Consultas da tela não
+materializam o calendário separadamente da rotina central.

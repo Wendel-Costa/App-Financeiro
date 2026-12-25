@@ -1,6 +1,8 @@
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { renderRouter, screen, testRouter } from 'expo-router/testing-library';
 import type { ReactNode } from 'react';
+import type { DatabaseSession } from '../../src/core/database/database';
+import { getAutomationService } from '../../src/features/automations/infrastructure/financial-automation-service';
 import { Alert } from 'react-native';
 
 import RootLayout from '../../src/app/_layout';
@@ -68,6 +70,29 @@ jest.mock('../../src/core/database/DatabaseProvider', () => ({
   DatabaseProvider: ({ children }: { children: ReactNode }) => children,
   useDatabase: () => null,
 }));
+
+jest.mock('../../src/features/automations/infrastructure/financial-automation-service', () => {
+  const service = {
+    latest: null,
+    subscribe: jest.fn(() => () => undefined),
+    reconcile: jest.fn(async () => ({
+      status: 'success',
+      today: '2027-02-05',
+      salariesCreated: 0,
+      created: 0,
+      posted: 0,
+      invoicesPaid: 0,
+      warnings: [],
+    })),
+  };
+  return {
+    getAutomationService: () => service,
+    automationFailure: (report: { status?: string } | null) =>
+      report?.status === 'error'
+        ? 'Não foi possível conferir as automações financeiras. Tente novamente.'
+        : '',
+  };
+});
 
 jest.mock('../../src/features/settings/infrastructure/financial-settings-repository', () => ({
   FinancialSettingsRepository: class {
@@ -1097,6 +1122,62 @@ describe('Compras e faturas de crédito', () => {
       await screen.findByRole('button', { name: 'Fatura Cartão Teste 20/01/2027' }),
     ).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Detalhes de Mercado' })).toBeNull();
+  });
+  it('C31 reconciliação sem alterações preserva formulário aberto de pagamento', async () => {
+    const cycle = resolveCreditCycle('2027-01-10', testCard);
+    const detail = {
+      ...cycle,
+      id: 'invoice-1',
+      cardId: testCard.id,
+      paidOn: null,
+      totalCents: 1250,
+      purchases: [],
+    };
+    jest.spyOn(CreditCardRepository.prototype, 'get').mockResolvedValue(testCard);
+    const read = jest.spyOn(CreditInvoiceRepository.prototype, 'details').mockResolvedValue(detail);
+    const service = getAutomationService(null as unknown as DatabaseSession);
+    await renderRouter(routes, { initialUrl: '/fatura?id=invoice-1' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Registrar pagamento' }));
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeOnTheScreen();
+    const listener = jest.mocked(service.subscribe).mock.calls.at(-1)?.[0];
+    expect(listener).toBeDefined();
+    await act(async () => {
+      listener?.({
+        status: 'success',
+        today: todayLocal(),
+        salariesCreated: 0,
+        created: 0,
+        posted: 0,
+        invoicesPaid: 0,
+        warnings: [],
+      });
+    });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeOnTheScreen();
+  });
+  it('C31 falha nas automações não oculta fatura e permite nova tentativa', async () => {
+    const cycle = resolveCreditCycle('2027-01-10', testCard);
+    jest.spyOn(CreditCardRepository.prototype, 'get').mockResolvedValue(testCard);
+    jest.spyOn(CreditInvoiceRepository.prototype, 'details').mockResolvedValue({
+      ...cycle,
+      id: 'invoice-1',
+      cardId: testCard.id,
+      paidOn: null,
+      totalCents: 1250,
+      purchases: [],
+    });
+    const service = getAutomationService(null as unknown as DatabaseSession);
+    jest.mocked(service.reconcile).mockResolvedValueOnce({ status: 'error', today: todayLocal() });
+    await renderRouter(routes, { initialUrl: '/fatura?id=invoice-1' });
+    expect(
+      await screen.findByText(/Não foi possível conferir as automações financeiras/),
+    ).toBeOnTheScreen();
+    expect(screen.getByText('R$ 12,50')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Tentar novamente' }));
+    await waitFor(() =>
+      expect(screen.queryByText(/Não foi possível conferir as automações financeiras/)).toBeNull(),
+    );
+    expect(screen.getByText('R$ 12,50')).toBeOnTheScreen();
   });
 });
 

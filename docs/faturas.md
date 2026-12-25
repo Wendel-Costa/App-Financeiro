@@ -61,3 +61,7 @@ O aviso de déficit na aba Crédito usa o caixa consolidado estimado até hoje a
 
 7. Registre uma quitação manual, corrija a data e a conta, depois desfaça. Confira o histórico, o limite, a ausência de duplicatas em Gastos e a persistência após reabrir.
 8. Com as duas preferências ligadas, abra uma fatura de teste vencida. Confirme o registro único na data de vencimento. Desfaça e reabra o aplicativo. A fatura deve continuar pendente.
+
+Desde o C31, o [coordenador central](automacoes-financeiras.md) reúne a
+reconciliação de faturas com salários, cobranças e reservas em uma única
+transação SQLite. Registro manual, correção e reversão permanecem independentes.

@@ -1,8 +1,9 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
+import { getAutomationService } from '../../automations/infrastructure/financial-automation-service';
 import { addDays, formatDateBR, todayLocal } from '../../../core/dates/dates';
 import { formatBRL } from '../../../core/money/money';
 import { AppCard, AppText, ScreenContainer } from '../../../shared/components';
@@ -49,6 +50,7 @@ const portfolioFilters = [
 export default function InvestmentsScreen() {
   const router = useRouter();
   const session = useDatabase();
+  const automation = useMemo(() => getAutomationService(session), [session]);
   const repos = useMemo(
     () => ({
       investments: new InvestmentRepository(session),
@@ -72,14 +74,14 @@ export default function InvestmentsScreen() {
     useCallback(() => {
       let active = true;
       let sequence = 0;
-      let day = todayLocal();
-      async function load() {
+      async function load(reconcile = false) {
         const request = ++sequence;
         const today = todayLocal();
-        day = today;
-        setLoading(true);
+        if (reconcile) setLoading(true);
         setError('');
         try {
+          if (reconcile) await automation.reconcile(today);
+          if (!active || request !== sequence) return;
           const rules = await repos.cycles.list();
           const overview = rules.length ? await repos.investments.overview(today, true) : null;
           if (active && request === sequence)
@@ -94,22 +96,18 @@ export default function InvestmentsScreen() {
         }
       }
       refresh.current = () => {
-        void load();
+        void load(true);
       };
-      const app = AppState.addEventListener('change', (state) => {
-        if (state === 'active') void load();
+      const unsubscribe = automation.subscribe(() => {
+        void load();
       });
-      const timer = setInterval(() => {
-        if (todayLocal() !== day) void load();
-      }, 60000);
-      void load();
+      void load(true);
       return () => {
         active = false;
         refresh.current = null;
-        app.remove();
-        clearInterval(timer);
+        unsubscribe();
       };
-    }, [repos]),
+    }, [repos, automation]),
   );
   const data = snapshot?.overview;
   const allocation = useMemo(

@@ -1,3 +1,4 @@
+import { parseFinancialDate } from '../../../core/dates/dates';
 import type {
   DatabaseReader,
   DatabaseSession,
@@ -172,35 +173,39 @@ export class IncomeRepository {
     });
   }
   reconcileSalary(today: string): Promise<number> {
-    return this.session.transaction(async (db) => {
-      const initial = await opening(db);
-      if (!initial) return 0;
-      const rules = await readSalaryRules(db);
-      const existing = new Set(
-        (
-          await db.getAllAsync<{ salary_month: string }>(
-            'SELECT salary_month FROM income WHERE salary_month IS NOT NULL',
-          )
-        ).map((row) => row.salary_month),
-      );
-      let created = 0;
-      for (const { month, date, rule } of dueSalaries(rules, initial.startDate, today)) {
-        if (existing.has(month)) continue;
-        await insert(
-          db,
-          {
-            date,
-            kind: 'salary',
-            description: 'Salário',
-            amountCents: rule.amountCents,
-            accountId: rule.accountId ?? null,
-          },
-          'automatic',
-          month,
-        );
-        created += 1;
-      }
-      return created;
-    });
+    return this.session.transaction((db) => reconcileSalaryEntries(db, today));
   }
+}
+
+/** Transaction-scoped implementation shared with the central automation service. */
+export async function reconcileSalaryEntries(db: TransactionConnection, today: string) {
+  parseFinancialDate(today);
+  const initial = await opening(db);
+  if (!initial) return 0;
+  const rules = await readSalaryRules(db);
+  const existing = new Set(
+    (
+      await db.getAllAsync<{ salary_month: string }>(
+        'SELECT salary_month FROM income WHERE salary_month IS NOT NULL',
+      )
+    ).map((row) => row.salary_month),
+  );
+  let created = 0;
+  for (const { month, date, rule } of dueSalaries(rules, initial.startDate, today)) {
+    if (existing.has(month)) continue;
+    await insert(
+      db,
+      {
+        date,
+        kind: 'salary',
+        description: 'Salário',
+        amountCents: rule.amountCents,
+        accountId: rule.accountId ?? null,
+      },
+      'automatic',
+      month,
+    );
+    created += 1;
+  }
+  return created;
 }

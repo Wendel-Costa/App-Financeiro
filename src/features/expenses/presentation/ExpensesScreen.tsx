@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
+import { getAutomationService } from '../../automations/infrastructure/financial-automation-service';
 import { addDays, formatDateBR, todayLocal } from '../../../core/dates/dates';
 import { formatBRL } from '../../../core/money/money';
 import { AppCard, AppText } from '../../../shared/components';
@@ -36,6 +37,7 @@ type Snapshot = { cycle: FinancialCycle; expenses: Expense[]; totalCents: number
 export default function ExpensesScreen() {
   const router = useRouter();
   const session = useDatabase();
+  const automation = useMemo(() => getAutomationService(session), [session]);
   const repo = useMemo(() => new ExpenseRepository(session), [session]);
   const categoryRepo = useMemo(() => new CategoryRepository(session), [session]);
   const accountRepo = useMemo(() => new AccountRepository(session), [session]);
@@ -74,8 +76,12 @@ export default function ExpensesScreen() {
           };
         }
       }
-      async function load() {
+      let sequence = 0;
+      async function load(reconcile = false) {
+        const request = ++sequence;
         try {
+          if (reconcile) await automation.reconcile(todayLocal());
+          if (!active || request !== sequence) return;
           const [rules, cats, accts, templates] = await Promise.all([
             cycleRepo.list(),
             categoryRepo.list(true),
@@ -83,7 +89,8 @@ export default function ExpensesScreen() {
             templatesRepo.list(),
           ]);
           const result = rules.length ? await repo.listForCycle(anchor ?? todayLocal()) : null;
-          if (active) {
+          if (active && request === sequence) {
+            setError('');
             setConfigured(rules.length > 0);
             setSnapshot(result);
             setCategories(cats);
@@ -91,20 +98,24 @@ export default function ExpensesScreen() {
             setModels(templates);
           }
         } catch {
-          if (active) {
+          if (active && request === sequence) {
             setSnapshot(null);
             setError('Não foi possível carregar os gastos.');
           }
         } finally {
-          if (active) {
+          if (active && request === sequence) {
             setLoadedRevision(revision);
             setLoading(false);
           }
         }
       }
-      void load();
+      const unsubscribe = automation.subscribe(() => {
+        void load();
+      });
+      void load(true);
       return () => {
         active = false;
+        unsubscribe();
       };
     }, [
       repo,
@@ -115,6 +126,7 @@ export default function ExpensesScreen() {
       anchor,
       revision,
       receiveNotice,
+      automation,
     ]),
   );
 

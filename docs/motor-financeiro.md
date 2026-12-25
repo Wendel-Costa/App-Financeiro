@@ -54,8 +54,7 @@ carteira e metas já validadas, sem duplicar fórmulas nas futuras telas.
 
 A leitura representa o estado atual, não uma auditoria histórica de revisões de
 cartões, metas, alocações ou ocorrências. Para reservas atualizadas, as automações
-existentes devem ter reconciliado previamente o ciclo; a centralização desse
-processo pertence ao C31. O transporte de caixa do C30 é calculado, não persistido como lançamento.
+devem ter reconciliado previamente o ciclo pelo [coordenador central do C31](automacoes-financeiras.md). O transporte de caixa do C30 é calculado, não persistido como lançamento.
 Não há dashboard (C32), nem relatórios históricos completos (C33). O banco permanece na versão 18.
 
 ## Transporte entre ciclos — C30

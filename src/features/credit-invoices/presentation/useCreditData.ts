@@ -1,7 +1,10 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { AppState } from 'react-native';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
+import {
+  automationFailure,
+  getAutomationService,
+} from '../../automations/infrastructure/financial-automation-service';
 import { todayLocal } from '../../../core/dates/dates';
 import { AccountRepository } from '../../accounts/infrastructure/account-repository';
 import { CategoryRepository } from '../../categories/infrastructure/category-repository';
@@ -50,8 +53,10 @@ export async function readDetails(sources: Sources, today: string, id: string) {
 // Keep the previous screen mounted on navigation. The request sequence rejects late snapshots.
 export function useCreditData<T>(read: (sources: Sources, today: string) => Promise<T>) {
   const session = useDatabase();
+  const automation = useMemo(() => getAutomationService(session), [session]);
   const sources = useMemo(() => repositories(session), [session]);
   const [data, setData] = useState<T | null>(null);
+  const lastData = useRef<string | null>(null);
   const [warning, setWarning] = useState('');
   const [error, setError] = useState('');
   const reload = useRef<(() => void) | null>(null);
@@ -61,57 +66,54 @@ export function useCreditData<T>(read: (sources: Sources, today: string) => Prom
     useCallback(() => {
       let active = true;
       let sequence = 0;
-      let date = todayLocal();
-      async function load(reconcile: boolean) {
+      let forceRefresh = false;
+      async function load(reconcile: boolean, force = false) {
+        forceRefresh ||= force;
         const request = ++sequence;
         const today = todayLocal();
-        date = today;
-        let message = '';
         try {
-          if (reconcile) {
-            try {
-              await sources.payments.reconcile(today);
-            } catch {
-              message = 'Não foi possível verificar os pagamentos automáticos.';
-            }
-          }
+          const report = reconcile ? await automation.reconcile(today) : automation.latest;
+          const message = automationFailure(report);
           if (!active || request !== sequence) return;
           const result = await read(sources, today);
           if (active && request === sequence) {
-            setData(result);
+            // Periodic reconciliations with no changes must not remount a
+            // payment form or discard an in-progress correction.
+            const fingerprint = JSON.stringify(result);
+            if (forceRefresh || lastData.current !== fingerprint) {
+              forceRefresh = false;
+              lastData.current = fingerprint;
+              setData(result);
+              setVersion((old) => old + 1);
+            }
             setWarning(message);
             setError('');
-            setVersion((old) => old + 1);
           }
         } catch (err) {
           if (active && request === sequence) {
+            lastData.current = null;
             setData(null);
             setError(err instanceof Error ? err.message : 'Não foi possível carregar os dados.');
           }
         }
       }
       reload.current = () => {
-        void load(true);
+        void load(true, true);
       };
       const unsubscribe = sources.payments.subscribe(() => {
+        void load(false, true);
+      });
+      const unsubscribeAutomation = automation.subscribe(() => {
         void load(false);
       });
-      const refreshDay = () => {
-        if (todayLocal() !== date) void load(true);
-      };
-      const subscription = AppState.addEventListener('change', (state) => {
-        if (state === 'active') refreshDay();
-      });
-      const timer = setInterval(refreshDay, 60000);
       void load(true);
       return () => {
         active = false;
         reload.current = null;
         unsubscribe();
-        subscription.remove();
-        clearInterval(timer);
+        unsubscribeAutomation();
       };
-    }, [sources, read]),
+    }, [sources, read, automation]),
   );
   return { data, error, warning, retry, payments: sources.payments, version };
 }

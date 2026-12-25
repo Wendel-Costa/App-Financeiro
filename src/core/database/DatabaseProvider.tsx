@@ -6,8 +6,11 @@ import { AppButton } from '../../shared/components/AppButton';
 import { AppText } from '../../shared/components/AppText';
 import { colors, dimensions, spacing } from '../../theme';
 import { todayLocal } from '../dates/dates';
-import { InvoicePaymentRepository } from '../../features/credit-invoices/infrastructure/invoice-payment-repository';
-import { IncomeRepository } from '../../features/income/infrastructure/income-repository';
+import {
+  automationFailure,
+  getAutomationService,
+  type AutomationReport,
+} from '../../features/automations/infrastructure/financial-automation-service';
 import { DATABASE_NAME, DatabaseSession, initializeDatabase } from './database';
 
 const DatabaseContext = createContext<DatabaseSession | null>(null);
@@ -56,41 +59,30 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (state.status !== 'ready') return;
-    const repo = new IncomeRepository(state.session);
-    const payments = new InvoicePaymentRepository(state.session);
-    let running = false;
+    const service = getAutomationService(state.session);
     let mounted = true;
     let lastWarning = '';
-    function warn(message: string) {
-      if (!mounted || message === lastWarning) return;
+    function onReport(report: AutomationReport) {
+      if (!mounted) return;
+      const warnings = report.status === 'success' ? report.warnings : [];
+      const first = warnings[0];
+      const message =
+        automationFailure(report) ||
+        (first
+          ? first.name +
+            ' — ' +
+            first.message +
+            (warnings.length > 1 ? ' Outras pendências: ' + (warnings.length - 1) + '.' : '')
+          : '');
+      // Repeated retries with the same warning do not interrupt the user every minute.
+      if (message === lastWarning) return;
       lastWarning = message;
-      if (message) Alert.alert('Pagamentos pendentes', message);
+      if (message) Alert.alert('Automações financeiras', message);
     }
+    const unsubscribe = service.subscribe(onReport);
+    if (service.latest) onReport(service.latest);
     const reconcile = () => {
-      if (running) return;
-      running = true;
-      // The entries screen also reconciles and displays failures. Retry on resume.
-      const today = todayLocal();
-      void Promise.allSettled([repo.reconcileSalary(today), payments.reconcileScheduled(today)])
-        .then(([, result]) => {
-          if (result.status === 'rejected') {
-            warn('Não foi possível conferir os pagamentos. O aplicativo tentará novamente.');
-            return;
-          }
-          const { warnings } = result.value;
-          const first = warnings[0];
-          warn(
-            first
-              ? first.name +
-                  ' — ' +
-                  first.message +
-                  (warnings.length > 1 ? ' Outras pendências: ' + (warnings.length - 1) + '.' : '')
-              : '',
-          );
-        })
-        .finally(() => {
-          running = false;
-        });
+      void service.reconcile(todayLocal());
     };
     reconcile();
     const subscription = AppState.addEventListener('change', (next) => {
@@ -101,6 +93,7 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
     }, 60000);
     return () => {
       mounted = false;
+      unsubscribe();
       subscription.remove();
       clearInterval(timer);
     };

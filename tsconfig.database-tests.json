@@ -30,6 +30,7 @@
     "src/features/investments/domain/investment-history.ts",
     "src/features/investments/infrastructure/goal-repository.ts",
     "src/features/investments/infrastructure/allocation-repository.ts",
-    "src/features/financial-summary/infrastructure/financial-summary-repository.ts"
+    "src/features/financial-summary/infrastructure/financial-summary-repository.ts",
+    "src/features/automations/infrastructure/financial-automation-service.ts"
   ]
 }

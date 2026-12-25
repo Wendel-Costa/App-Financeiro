@@ -1,3 +1,7 @@
+import {
+  getAutomationService,
+  automationFailure,
+} from '../build/database-tests/features/automations/infrastructure/financial-automation-service.js';
 import { FinancialSummaryRepository } from '../build/database-tests/features/financial-summary/infrastructure/financial-summary-repository.js';
 import { AllocationRepository } from '../build/database-tests/features/investments/infrastructure/allocation-repository.js';
 import {
@@ -3834,4 +3838,199 @@ test('C30 resgate devolve caixa e cobre déficit sem ser receita; correção rec
   const corrected = await summary.snapshot(today);
   assert.equal(corrected.carryover.previousBalanceCents, -50000);
   assert.equal(corrected.investments.netCapitalCents, 100000);
+});
+
+test('C31 coordenador único recupera meses de salário, fixos e faturas em uma transação, sem duplicar', async (t) => {
+  const { session, db, income, settings, fixed, card, cards, options, limits } =
+    await occurrenceFixture(t);
+  const today = '2027-04-10';
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 50000 }, today);
+  await settings.saveSalary(
+    { amountCents: 300000, receiptDay: 20, autoGenerate: true },
+    '2027-01-01',
+  );
+  await options(true, true, true);
+  await cards.edit(card.id, { ...card, autoPay: true });
+  await fixed.create(
+    { ...monthly, autoPay: true, paymentMethod: 'credit', cardId: card.id, amountCents: 85000 },
+    '2027-01-20',
+  );
+  await fixed.create({ ...monthly, name: 'Reserva manual', autoPay: false }, '2027-01-20');
+  const service = getAutomationService(session);
+  assert.equal(service, getAutomationService(session));
+  const reports = [];
+  const unsub = service.subscribe((report) => reports.push(report));
+  const first = service.reconcile(today);
+  const concurrent = service.reconcile(today);
+  assert.equal(first, concurrent);
+  const [a, b] = await Promise.all([first, concurrent]);
+  assert.equal(a, b);
+  assert.deepEqual(a, {
+    status: 'success',
+    today,
+    salariesCreated: 3,
+    created: 6,
+    posted: 3,
+    warnings: [],
+    invoicesPaid: 2,
+  });
+  assert.equal(reports.length, 1);
+  assert.equal(service.latest, a);
+  assert.equal(await count(db, 'income'), 3);
+  assert.equal(await count(db, 'expenses'), 3);
+  assert.equal(await count(db, 'active_invoice_payments'), 2);
+  assert.equal((await limits.list())[0].usedCents, 85000);
+  const snapshot = await new FinancialSummaryRepository(session).snapshot(today);
+  assert.equal(snapshot.budget.cashCents, 780000);
+  assert.equal(snapshot.budget.reservedCents, 10000);
+  assert.equal(snapshot.credit.debtCents, 85000);
+  const again = await service.reconcile(today);
+  assert.deepEqual(again, {
+    status: 'success',
+    today,
+    salariesCreated: 0,
+    created: 0,
+    posted: 0,
+    warnings: [],
+    invoicesPaid: 0,
+  });
+  assert.equal(reports.length, 2);
+  unsub();
+  await service.reconcile(today);
+  assert.equal(reports.length, 2);
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+});
+
+test('C31 falha inesperada no pagamento reverte também salário e reservas, e permite repetir', async (t) => {
+  const { session, db, income, settings, fixed, card, cards, options } = await occurrenceFixture(t);
+  const today = '2027-04-10';
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 0 }, today);
+  await settings.saveSalary(
+    { amountCents: 100000, receiptDay: 20, autoGenerate: true },
+    '2027-01-01',
+  );
+  await options(true, true, true);
+  await cards.edit(card.id, { ...card, autoPay: true });
+  await fixed.create(
+    { ...monthly, autoPay: true, paymentMethod: 'credit', cardId: card.id, amountCents: 85000 },
+    '2027-01-20',
+  );
+  await db.execAsync(
+    "CREATE TRIGGER c31_fail BEFORE INSERT ON invoice_payments BEGIN SELECT RAISE(ABORT,'falha de teste'); END",
+  );
+  const service = getAutomationService(session);
+  const reports = [];
+  service.subscribe((report) => reports.push(report));
+  const failed = await service.reconcile(today);
+  assert.deepEqual(failed, { status: 'error', today });
+  assert.match(automationFailure(failed), /automações/);
+  for (const table of [
+    'income',
+    'expenses',
+    'fixed_expense_occurrences',
+    'credit_invoices',
+    'invoice_payments',
+  ])
+    assert.equal(await count(db, table), 0);
+  await db.execAsync('DROP TRIGGER c31_fail');
+  // Observer failure must not affect committed records or prevent another observer.
+  service.subscribe(() => {
+    throw new Error('observador');
+  });
+  const other = [];
+  service.subscribe((report) => other.push(report));
+  const result = await service.reconcile(today);
+  assert.equal(result.status, 'success');
+  assert.equal(automationFailure(result), '');
+  assert.equal(result.salariesCreated, 3);
+  assert.equal(result.posted, 3);
+  assert.equal(result.invoicesPaid, 2);
+  assert.equal(reports.length, 2);
+  assert.equal(other.length, 1);
+  assert.equal(await count(db, 'income'), 3);
+});
+
+test('C31 pendência esperada não impede salário e demais baixas; recuperação respeita estornos', async (t) => {
+  const { session, db, fixed, card, cards, options, occurrences, income, settings } =
+    await occurrenceFixture(t);
+  const today = '2027-02-05';
+  await options(true, true);
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 0 }, today);
+  await settings.saveSalary(
+    { amountCents: 100000, receiptDay: 20, autoGenerate: true },
+    '2027-01-01',
+  );
+  await fixed.create(
+    { ...monthly, autoPay: true, paymentMethod: 'credit', cardId: card.id, amountCents: 100001 },
+    '2027-01-20',
+  );
+  await fixed.create({ ...monthly, name: 'Outra', autoPay: true }, '2027-01-20');
+  const service = getAutomationService(session);
+  const result = await service.reconcile(today);
+  assert.equal(result.status, 'success');
+  assert.equal(result.salariesCreated, 1);
+  assert.equal(result.posted, 1);
+  assert.equal(result.warnings[0].message, 'Limite insuficiente.');
+  const [salary] = await income.list();
+  await income.cancel(salary.id);
+  const paid = (await occurrences.listForCycle(today, today, false)).items.find(
+    (item) => item.state === 'paid',
+  );
+  await occurrences.undo(paid);
+  await cards.edit(card.id, { ...card, limitCents: 120000 });
+  const retry = await service.reconcile(today);
+  assert.equal(retry.salariesCreated, 0);
+  assert.equal(retry.posted, 1);
+  assert.equal(retry.warnings.length, 0);
+  assert.equal(
+    (await occurrences.listForCycle(today, today, false)).items.filter(
+      (item) => item.state === 'paid',
+    ).length,
+    1,
+  );
+  assert.equal(await count(db, 'income'), 1);
+});
+
+test('C31 nova solicitação depois de gravar preferências não reutiliza execução anterior', async (t) => {
+  const { session, db, options, fixed, occurrences } = await occurrenceFixture(t);
+  const today = '2027-02-05';
+  await fixed.create(monthly, '2027-01-20');
+  const service = getAutomationService(session);
+  const first = service.reconcile(today);
+  const preference = options(false, false, false);
+  const fresh = service.reconcile(today, true);
+  assert.notEqual(first, fresh);
+  await Promise.all([first, preference, fresh]);
+  const list = await occurrences.listForCycle(today, today, false);
+  assert.equal(list.items.length, 1);
+  assert.equal(list.reservedCents, 0);
+  assert.equal(await count(db, 'expenses'), 0);
+});
+
+test('C31 leitura de fixos e previsão futura não executam automações; sem configuração nada é inventado', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const service = getAutomationService(session);
+  assert.deepEqual(await service.reconcile('2027-02-05'), {
+    status: 'success',
+    today: '2027-02-05',
+    salariesCreated: 0,
+    created: 0,
+    posted: 0,
+    warnings: [],
+    invoicesPaid: 0,
+  });
+  assert.equal(await count(db, 'income'), 0);
+  await new CycleRuleRepository(session).initialize(20);
+  const fixed = new FixedExpenseRepository(session);
+  const occurrences = new FixedOccurrenceRepository(session);
+  await fixed.create(monthly, '2027-01-20');
+  assert.equal((await occurrences.listForCycle('2027-02-05', '2027-02-05', false)).items.length, 0);
+  assert.equal((await occurrences.previewForCycle('2027-03-01', '2027-02-05')).charges.length, 1);
+  assert.equal(await count(db, 'fixed_expense_occurrences'), 0);
+  const next = await service.reconcile('2027-02-05');
+  assert.equal(next.created, 1);
+  assert.equal((await occurrences.listForCycle('2027-02-05', '2027-02-05', false)).items.length, 1);
+  assert.equal(await count(db, 'expenses'), 0);
 });

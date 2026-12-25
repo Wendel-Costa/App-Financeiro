@@ -8,6 +8,7 @@ import { AccountChoice } from '../../../shared/components/AccountChoice';
 import { AccountRepository } from '../../accounts/infrastructure/account-repository';
 import type { Account } from '../../accounts/domain/account';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
+import { getAutomationService } from '../../automations/infrastructure/financial-automation-service';
 import { formatDateBR, todayLocal } from '../../../core/dates/dates';
 import { formatBRL } from '../../../core/money/money';
 import {
@@ -158,7 +159,15 @@ export default function SettingsScreen() {
     setMessage(null);
     try {
       await action();
-      setMessage({ section, text: success, error: false });
+      const report = await getAutomationService(session).reconcile(todayLocal(), true);
+      setMessage({
+        section,
+        text:
+          report.status === 'error'
+            ? success + ' Não foi possível conferir as automações; tente novamente ao retornar.'
+            : success,
+        error: false,
+      });
     } catch {
       setMessage({
         section,

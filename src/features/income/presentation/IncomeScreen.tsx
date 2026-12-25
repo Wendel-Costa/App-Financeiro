@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  AppState,
-  Pressable,
-  StyleSheet,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
+import {
+  automationFailure,
+  getAutomationService,
+} from '../../automations/infrastructure/financial-automation-service';
 import { formatDateBR, todayLocal } from '../../../core/dates/dates';
 import { formatBRL, parseBRL } from '../../../core/money/money';
 import { AccountChoice } from '../../../shared/components/AccountChoice';
@@ -84,6 +80,7 @@ function Field({
 }
 export default function IncomeScreen() {
   const session = useDatabase();
+  const automation = useMemo(() => getAutomationService(session), [session]);
   const repo = useMemo(() => new IncomeRepository(session), [session]);
   const accountRepo = useMemo(() => new AccountRepository(session), [session]);
   const cycleRepo = useMemo(() => new CycleRuleRepository(session), [session]);
@@ -96,38 +93,48 @@ export default function IncomeScreen() {
   const [openingAmount, setOpeningAmount] = useState('0,00');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState('');
+  const [warning, setWarning] = useState('');
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
-  const load = useCallback(async () => {
-    await repo.reconcileSalary(todayLocal());
-    const [list, initial, accts, rules] = await Promise.all([
-      repo.list(),
-      repo.opening(),
-      accountRepo.list(true),
-      cycleRepo.list(),
-    ]);
-    setItems(list);
-    setOpening(initial);
-    setAccounts(accts);
-    setCycles(rules);
-  }, [repo, accountRepo, cycleRepo]);
+  const loading = useRef({ generation: 0 });
+  const load = useCallback(
+    async (reconcile = true, fresh = false) => {
+      const request = ++loading.current.generation;
+      const report = reconcile
+        ? await automation.reconcile(todayLocal(), fresh)
+        : automation.latest;
+      const [list, initial, accts, rules] = await Promise.all([
+        repo.list(),
+        repo.opening(),
+        accountRepo.list(true),
+        cycleRepo.list(),
+      ]);
+      if (loading.current.generation !== request) return;
+      setWarning(automationFailure(report));
+      setItems(list);
+      setOpening(initial);
+      setAccounts(accts);
+      setCycles(rules);
+    },
+    [repo, accountRepo, cycleRepo, automation],
+  );
   useEffect(() => {
-    const refresh = () => {
+    let active = true;
+    const tracker = loading.current;
+    const refresh = (reconcile: boolean) => {
       if (!locked.current)
-        void load().catch(() => setError('Não foi possível carregar as entradas.'));
+        void load(reconcile).catch(() => {
+          if (active) setError('Não foi possível carregar as entradas.');
+        });
     };
-    refresh();
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refresh();
-    });
-    const timer = setInterval(() => {
-      if (AppState.currentState === 'active') refresh();
-    }, 60000);
+    const unsubscribe = automation.subscribe(() => refresh(false));
+    refresh(true);
     return () => {
-      subscription.remove();
-      clearInterval(timer);
+      active = false;
+      tracker.generation++;
+      unsubscribe();
     };
-  }, [load]);
+  }, [load, automation]);
   async function mutate(action: () => Promise<unknown>, close: () => void) {
     if (locked.current) return;
     locked.current = true;
@@ -140,7 +147,7 @@ export default function IncomeScreen() {
       setError(err instanceof Error ? err.message : 'Não foi possível salvar.');
     }
     try {
-      await load();
+      await load(true, true);
     } catch {
       setError('Não foi possível atualizar as entradas. Tente novamente.');
     } finally {
@@ -237,6 +244,18 @@ export default function IncomeScreen() {
   ) : null;
   return (
     <ScreenContainer includeTopInset={false} includeBottomInset>
+      {warning ? (
+        <AppCard>
+          <AppText tone="warning">{warning}</AppText>
+          <CompactAction
+            title="Tentar novamente"
+            onPress={() =>
+              void load().catch(() => setError('Não foi possível carregar as entradas.'))
+            }
+            disabled={busy}
+          />
+        </AppCard>
+      ) : null}
       {error ? (
         <AppText tone="error" accessibilityLiveRegion="polite">
           {error}

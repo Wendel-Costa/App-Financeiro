@@ -145,47 +145,51 @@ export class InvoicePaymentRepository {
   }
   async reconcileScheduled(today: string) {
     parseFinancialDate(today);
-    const result = await this.session.transaction(async (db) => {
-      const { autoPayInvoices } = await readAutomations(db);
-      let invoicesPaid = 0;
-      async function settleDue(cutoff: string, inclusive: boolean) {
-        if (!autoPayInvoices) return;
-        const due = await db.getAllAsync<{
-          id: string;
-          account: string;
-          due: string;
-          total: number;
-        }>(
-          `
-        SELECT i.id,c.payment_account_id AS account,i.due_date AS due,SUM(e.amount_cents) AS total
-        FROM credit_invoices i JOIN credit_cards c ON c.id=i.card_id
-        JOIN accounts a ON a.id=c.payment_account_id JOIN expenses e ON e.invoice_id=i.id AND e.cancelled=0
-        WHERE i.paid_on IS NULL AND i.due_date${inclusive ? '<=' : '<'}? AND c.auto_pay=1 AND c.archived=0 AND a.archived=0
-          AND NOT EXISTS(SELECT 1 FROM invoice_payments h WHERE h.invoice_id=i.id)
-        GROUP BY i.id,c.payment_account_id,i.due_date ORDER BY i.due_date,i.id`,
-          cutoff,
-        );
-        for (const row of due) {
-          await settle(
-            db,
-            {
-              invoiceId: row.id,
-              accountId: row.account,
-              effectiveOn: row.due,
-              expectedCents: row.total,
-              previousId: null,
-            },
-            today,
-            'automatic',
-          );
-        }
-        invoicesPaid += due.length;
-      }
-      const fixed = await reconcileFixedOccurrences(db, today, (date) => settleDue(date, false));
-      await settleDue(today, true);
-      return { ...fixed, invoicesPaid };
-    });
+    const result = await this.session.transaction((db) => reconcileScheduledPayments(db, today));
     if (result.invoicesPaid || result.posted) this.notify();
     return result;
   }
+}
+
+/** Transaction-scoped payment and reserve reconciliation. Do not open a nested session. */
+export async function reconcileScheduledPayments(db: TransactionConnection, today: string) {
+  parseFinancialDate(today);
+  const { autoPayInvoices } = await readAutomations(db);
+  let invoicesPaid = 0;
+  async function settleDue(cutoff: string, inclusive: boolean) {
+    if (!autoPayInvoices) return;
+    const due = await db.getAllAsync<{
+      id: string;
+      account: string;
+      due: string;
+      total: number;
+    }>(
+      `
+    SELECT i.id,c.payment_account_id AS account,i.due_date AS due,SUM(e.amount_cents) AS total
+    FROM credit_invoices i JOIN credit_cards c ON c.id=i.card_id
+    JOIN accounts a ON a.id=c.payment_account_id JOIN expenses e ON e.invoice_id=i.id AND e.cancelled=0
+    WHERE i.paid_on IS NULL AND i.due_date${inclusive ? '<=' : '<'}? AND c.auto_pay=1 AND c.archived=0 AND a.archived=0
+      AND NOT EXISTS(SELECT 1 FROM invoice_payments h WHERE h.invoice_id=i.id)
+    GROUP BY i.id,c.payment_account_id,i.due_date ORDER BY i.due_date,i.id`,
+      cutoff,
+    );
+    for (const row of due) {
+      await settle(
+        db,
+        {
+          invoiceId: row.id,
+          accountId: row.account,
+          effectiveOn: row.due,
+          expectedCents: row.total,
+          previousId: null,
+        },
+        today,
+        'automatic',
+      );
+    }
+    invoicesPaid += due.length;
+  }
+  const fixed = await reconcileFixedOccurrences(db, today, (date) => settleDue(date, false));
+  await settleDue(today, true);
+  return { ...fixed, invoicesPaid };
 }

@@ -40,8 +40,8 @@ Não executa em segundo plano com aplicativo fechado nem acessa bancos. A data
 programada representa um lançamento contábil presumido, não uma confirmação
 bancária: se não houver recebimento, corrija/exclua a entrada ou desative a
 regra. Uma conta arquivada continua associada às regras já salvas e ao histórico.
-Novas seleções manuais exigem conta ativa. A automação global será consolidada
-no C31. Falhas ao reconciliar são mostradas ao abrir a tela de entradas.
+Novas seleções manuais exigem conta ativa. Desde o C31 a automação utiliza o [coordenador central](automacoes-financeiras.md).
+Falhas ao reconciliar são mostradas ao abrir a tela de entradas.
 
 ## Interface
 

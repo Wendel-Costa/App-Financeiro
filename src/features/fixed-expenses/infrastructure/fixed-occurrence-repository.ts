@@ -280,12 +280,18 @@ export class FixedOccurrenceRepository {
   get(id: number) {
     return this.session.read((db) => get(db, id));
   }
-  async listForCycle(date: string, today: string) {
-    return this.session.transaction(async (db) => {
-      await schedule(db, today);
+  async listForCycle(date: string, today: string, materialize = true) {
+    const read = async (db: DatabaseReader) => {
       const cycle = resolveFinancialCycle(date, await readRules(db));
       const items = await readCycleOccurrences(db, cycle.start);
       return { cycle, items, ...summarizeOccurrences(items, today) };
+    };
+    // The UI reads after the central automation service; legacy explicit callers
+    // may still materialize the schedule, without recording payments.
+    if (!materialize) return this.session.read(read);
+    return this.session.transaction(async (db) => {
+      await schedule(db, today);
+      return read(db);
     });
   }
   /** Read-only future projection; a final or manually adjusted competence is not projected a second

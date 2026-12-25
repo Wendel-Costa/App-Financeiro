@@ -1,8 +1,12 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { ActivityIndicator, AppState, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
+import {
+  automationFailure,
+  getAutomationService,
+} from '../../automations/infrastructure/financial-automation-service';
 import { addDays, formatDateBR, todayLocal } from '../../../core/dates/dates';
 import { formatBRL } from '../../../core/money/money';
 import { AppCard, AppText, ScreenContainer } from '../../../shared/components';
@@ -58,13 +62,14 @@ async function read(data: ReturnType<typeof sources>, anchor: string | null) {
     const preview = await data.occurrences.previewForCycle(target, today);
     return { today, recurring, monthly, cycle, future: true as const, preview };
   }
-  const actual = await data.occurrences.listForCycle(target, today);
+  const actual = await data.occurrences.listForCycle(target, today, false);
   return { today, recurring, monthly, cycle, future: false as const, actual };
 }
 
 export default function FixedExpensesScreen() {
   const router = useRouter();
   const session = useDatabase();
+  const automation = useMemo(() => getAutomationService(session), [session]);
   const repos = useMemo(() => sources(session), [session]);
   const [anchor, setAnchor] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
@@ -82,19 +87,15 @@ export default function FixedExpensesScreen() {
       async function load(reconcile: boolean) {
         const request = ++sequence;
         day = todayLocal();
-        setLoading(true);
+        if (reconcile) setLoading(true);
         setError('');
-        setWarning('');
         try {
           // Browsing future cycles never reconciles or materializes their predictions.
-          let message = '';
-          if (reconcile && (!anchor || anchor <= day)) {
-            try {
-              await repos.payments.reconcileScheduled(day);
-            } catch {
-              message = 'Não foi possível conferir os pagamentos automáticos.';
-            }
-          }
+          const report =
+            reconcile && (!anchor || anchor <= day)
+              ? await automation.reconcile(day)
+              : automation.latest;
+          const message = automationFailure(report);
           if (!active || request !== sequence) return;
           const result = await read(repos, anchor);
           if (active && request === sequence) {
@@ -116,21 +117,17 @@ export default function FixedExpensesScreen() {
       const unsubscribe = repos.payments.subscribe(() => {
         void load(false);
       });
-      const app = AppState.addEventListener('change', (state) => {
-        if (state === 'active') void load(true);
+      const unsubscribeAutomation = automation.subscribe(() => {
+        void load(false);
       });
-      const timer = setInterval(() => {
-        if (todayLocal() !== day) void load(true);
-      }, 60000);
       void load(true);
       return () => {
         active = false;
         refresh.current = null;
         unsubscribe();
-        app.remove();
-        clearInterval(timer);
+        unsubscribeAutomation();
       };
-    }, [repos, anchor]),
+    }, [repos, anchor, automation]),
   );
   function move(target: string | null) {
     setLoading(true);
