@@ -64,6 +64,26 @@ import { FinancialSettingsRepository } from '../../src/features/settings/infrast
 import { resolveFinancialCycle } from '../../src/features/financial-cycles/domain/financial-cycle';
 import { addDays, todayLocal } from '../../src/core/dates/dates';
 
+import {
+  FinancialSummaryRepository,
+  type DashboardSnapshot,
+} from '../../src/features/financial-summary/infrastructure/financial-summary-repository';
+import { calculateFinancialSummary } from '../../src/features/financial-summary/domain/financial-summary';
+import { calculateCycleCarryover } from '../../src/core/money/cycle-carryover';
+import { summarizeMovements } from '../../src/core/money/financial-movements';
+import { summarizeInvestments } from '../../src/features/investments/domain/investment';
+
+jest.mock(
+  '../../src/features/financial-summary/infrastructure/financial-summary-repository',
+  () => ({
+    FinancialSummaryRepository: class {
+      async dashboard(): Promise<DashboardSnapshot | null> {
+        return null;
+      }
+    },
+  }),
+);
+
 // Navigation is tested independently from the native SQLite bridge.
 // Actual SQL is tested separately by scripts/test-database.mjs.
 jest.mock('../../src/core/database/DatabaseProvider', () => ({
@@ -2374,5 +2394,173 @@ describe('C28 — alocação de capital nas metas', () => {
     ).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Salvar' })).toBeDisabled();
     expect(editor).toHaveBeenCalledTimes(2);
+  });
+});
+
+function homeFixture(
+  selectedDate: string | null = null,
+  opening: number | null = 50000,
+): DashboardSnapshot {
+  const today = todayLocal();
+  const rules = [{ startDay: 20, effectiveFrom: null }];
+  const cycle = resolveFinancialCycle(selectedDate ?? today, rules);
+  const active = resolveFinancialCycle(today, rules);
+  const closed = cycle.id !== active.id;
+  const flows = summarizeMovements([]);
+  const carryover = calculateCycleCarryover(
+    opening === null ? { kind: 'unknown' } : { kind: 'opening', amountCents: opening },
+    0,
+    0,
+  );
+  const cash = {
+    opening: opening === null ? null : { startDate: cycle.start, amountCents: opening },
+    cashCents: opening,
+    carryover,
+    outflowsCents: 0,
+    cycleFlows: flows,
+  };
+  const current = closed
+    ? null
+    : calculateFinancialSummary({
+        today,
+        cycle,
+        cash,
+        fixedOccurrences: [],
+        cards: [],
+        limits: [],
+        portfolio: summarizeInvestments([], []),
+        allocations: [],
+        goals: [],
+        salaryRules: [],
+        occupiedSalaryMonths: [],
+      });
+  return {
+    today,
+    cycle,
+    currentCycleStart: active.start,
+    closed,
+    through: closed ? cycle.endInclusive : today,
+    flows,
+    carryover,
+    categories: [],
+    current,
+    invoices: closed ? null : { pending: [], overdueCents: 0, currentCents: 0 },
+  };
+}
+
+describe('C32 Home consolidada', () => {
+  it('distingue saldo desconhecido de zero e oferece configuração', async () => {
+    const load = jest
+      .spyOn(FinancialSummaryRepository.prototype, 'dashboard')
+      .mockResolvedValue(homeFixture(null, null));
+    await renderRouter(routes);
+    expect(await screen.findByText('Disponível em dinheiro')).toBeOnTheScreen();
+    expect(screen.getByText('Sem saldo inicial efetivo neste período.')).toBeOnTheScreen();
+    expect(screen.getByText('Nenhum consumo neste ciclo.')).toBeOnTheScreen();
+    load.mockResolvedValue(homeFixture(null, 0));
+    await fireEvent.press(screen.getByRole('button', { name: 'Consultar saldo inicial' }));
+    await waitFor(() => expect(screen).toHavePathname('/entradas'));
+    await testRouter.back();
+    await waitFor(() =>
+      expect(screen.queryByText('Sem saldo inicial efetivo neste período.')).toBeNull(),
+    );
+    expect(await screen.findByText('Disponível em dinheiro')).toBeOnTheScreen();
+    expect(screen.getAllByText(formatBRL(0)).length).toBeGreaterThan(0);
+  });
+
+  it('navega para ciclo anterior, restringe dados históricos e volta ao atual', async () => {
+    const load = jest
+      .spyOn(FinancialSummaryRepository.prototype, 'dashboard')
+      .mockImplementation(async (_today, anchor) => homeFixture(anchor));
+    await renderRouter(routes);
+    expect(await screen.findByText('Disponível em dinheiro')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Próximo ciclo' })).toBeDisabled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ciclo anterior' }));
+    expect(await screen.findByText('Caixa no fechamento')).toBeOnTheScreen();
+    expect(screen.queryByText('Capital líquido investido')).toBeNull();
+    expect(screen.queryByRole('button', { name: '+ Novo gasto' })).toBeNull();
+    expect(load).toHaveBeenLastCalledWith(todayLocal(), addDays(homeFixture().cycle.start, -1));
+    await fireEvent.press(screen.getByRole('button', { name: 'Voltar ao ciclo atual' }));
+    expect(await screen.findByText('Disponível em dinheiro')).toBeOnTheScreen();
+    expect(screen.getByText('Capital líquido investido')).toBeOnTheScreen();
+    expect(load).toHaveBeenLastCalledWith(todayLocal(), null);
+  });
+
+  it('recarrega após relatório de automação e oferece nova tentativa após falha', async () => {
+    const load = jest
+      .spyOn(FinancialSummaryRepository.prototype, 'dashboard')
+      .mockRejectedValueOnce(new Error('falha'))
+      .mockResolvedValue(homeFixture());
+    await renderRouter(routes);
+    expect(await screen.findByText('Não foi possível carregar a visão geral.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Tentar novamente' }));
+    expect(await screen.findByText('Disponível em dinheiro')).toBeOnTheScreen();
+    const service = getAutomationService(null as unknown as DatabaseSession);
+    const listener = jest.mocked(service.subscribe).mock.calls.at(-1)?.[0];
+    expect(listener).toBeDefined();
+    load.mockResolvedValue(homeFixture(null, -10000));
+    await act(async () => {
+      listener?.({ status: 'error', today: todayLocal() });
+    });
+    expect(await screen.findByText(/Os valores podem estar desatualizados/)).toBeOnTheScreen();
+    expect(screen.getAllByText(formatBRL(-10000)).length).toBeGreaterThan(0);
+    await fireEvent.press(screen.getByRole('button', { name: 'Reconciliar novamente' }));
+    await waitFor(() =>
+      expect(screen.queryByText(/Os valores podem estar desatualizados/)).toBeNull(),
+    );
+  });
+
+  it('mostra categorias compactas e abre novo gasto pelos atalhos', async () => {
+    const data = homeFixture();
+    data.categories = [1, 2, 3, 4].map((n) => ({
+      id: String(n),
+      name: `Categoria teste ${n}`,
+      amountCents: 100 * n,
+    }));
+    jest.spyOn(FinancialSummaryRepository.prototype, 'dashboard').mockResolvedValue(data);
+    await renderRouter(routes);
+    expect(await screen.findByText('Categoria teste 1')).toBeOnTheScreen();
+    expect(screen.queryByText('Categoria teste 4')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ver todas as categorias' }));
+    expect(screen.getByText('Categoria teste 4')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Mostrar menos' }));
+    expect(screen.queryByText('Categoria teste 4')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ver composição dos movimentos' }));
+    expect(screen.getByText('Consumo no crédito')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: '+ Novo gasto' }));
+    await waitFor(() => expect(screen).toHavePathname('/gasto-formulario'));
+  });
+  it('registra favorito na Home, atualiza a consulta e permite desfazer', async () => {
+    const load = jest
+      .spyOn(FinancialSummaryRepository.prototype, 'dashboard')
+      .mockResolvedValue(homeFixture());
+    jest.spyOn(ExpenseTemplateRepository.prototype, 'list').mockResolvedValue([quickModel]);
+    const expense = {
+      ...exampleExpense(),
+      id: 'home-quick',
+      name: 'Almoço',
+      origin: 'template' as const,
+      amountCents: 2000,
+    };
+    const create = jest
+      .spyOn(ExpenseRepository.prototype, 'createFromTemplate')
+      .mockImplementation(async () => {
+        load.mockResolvedValue(homeFixture(null, 48000));
+        return expense;
+      });
+    const cancel = jest
+      .spyOn(ExpenseRepository.prototype, 'cancel')
+      .mockImplementation(async () => {
+        load.mockResolvedValue(homeFixture());
+      });
+    await renderRouter(routes);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Registrar Almoço' }));
+    expect(await screen.findByRole('button', { name: 'Desfazer' })).toBeOnTheScreen();
+    expect(create).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getAllByText(formatBRL(48000)).length).toBeGreaterThan(0));
+    await fireEvent.press(screen.getByRole('button', { name: 'Desfazer' }));
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith('home-quick'));
+    await waitFor(() => expect(screen.getAllByText(formatBRL(50000)).length).toBeGreaterThan(0));
+    expect(screen).toHavePathname('/');
   });
 });

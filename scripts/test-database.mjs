@@ -4034,3 +4034,156 @@ test('C31 leitura de fixos e previsão futura não executam automações; sem co
   assert.equal((await occurrences.listForCycle('2027-02-05', '2027-02-05', false)).items.length, 1);
   assert.equal(await count(db, 'expenses'), 0);
 });
+
+test('C32 dashboard atual concilia consumo por categoria, caixa, crédito e investimentos sem gravar', async (t) => {
+  const { session, db, income, repo, fixed, card, account, payments } = await occurrenceFixture(t);
+  const today = '2027-02-05';
+  const summary = new FinancialSummaryRepository(session);
+  await income.saveOpening({ startDate: '2027-01-19', amountCents: 50000 }, today);
+  await income.create(
+    {
+      date: '2027-01-21',
+      kind: 'salary',
+      amountCents: 300000,
+      description: 'Salário',
+      accountId: null,
+    },
+    today,
+  );
+  await income.create(
+    {
+      date: '2027-01-22',
+      kind: 'extra',
+      amountCents: 20000,
+      description: 'Extra',
+      accountId: null,
+    },
+    today,
+  );
+  await repo.create({ ...sampleExpense, date: '2027-01-23', amountCents: 30000 }, today);
+  const expense = await repo.create(
+    { ...sampleExpense, date: today, amountCents: 20000, paymentMethod: 'credit', cardId: card.id },
+    today,
+  );
+  const cancelled = await repo.create({ ...sampleExpense, date: today, amountCents: 123 }, today);
+  await repo.cancel(cancelled.id);
+  await fixed.create(monthly, '2027-01-20');
+  await new InvestmentRepository(session).contribute(contributionInput, today);
+  await getAutomationService(session).reconcile(today);
+  const tables = [
+    'income',
+    'expenses',
+    'credit_invoices',
+    'invoice_payments',
+    'fixed_expense_occurrences',
+    'investment_redemptions',
+  ];
+  const counts = await Promise.all(tables.map((table) => count(db, table)));
+  const snap = await summary.dashboard(today);
+  assert.equal(snap.closed, false);
+  assert.deepEqual(snap.current, await summary.snapshot(today));
+  assert.equal(snap.current.budget.availableCashCents, 230000);
+  assert.equal(snap.current.credit.availableCents, 80000);
+  assert.equal(snap.current.budget.purchasingCapacityCents, 310000);
+  assert.equal(snap.flows.incomeCents, 320000);
+  assert.equal(snap.flows.contributionCents, 100000);
+  assert.equal(snap.categories.length, 1);
+  assert.equal(snap.categories[0].amountCents, 50000);
+  assert.equal(snap.categories[0].amountCents, snap.flows.consumptionCents);
+  assert.equal(snap.invoices.pending[0].id, expense.invoiceId);
+  assert.equal(snap.invoices.pending[0].totalCents, 20000);
+  assert.deepEqual(await summary.dashboard(today), snap);
+  assert.deepEqual(await Promise.all(tables.map((table) => count(db, table))), counts);
+  await payments.pay(
+    {
+      invoiceId: expense.invoiceId,
+      accountId: account.id,
+      effectiveOn: today,
+      expectedCents: 20000,
+      previousId: null,
+    },
+    today,
+  );
+  const after = await summary.dashboard(today);
+  assert.equal(after.current.budget.availableCashCents, 210000);
+  assert.equal(after.current.credit.availableCents, 100000);
+  assert.equal(after.flows.invoicePaymentCents, 20000);
+  assert.deepEqual(after.categories, snap.categories);
+  assert.equal(after.invoices.pending.length, 0);
+});
+
+test('C32 ciclos encerrados mostram somente realização, respeitam fronteiras e correções retroativas', async (t) => {
+  const { session, income, repo } = await occurrenceFixture(t);
+  const today = '2027-02-20';
+  const summary = new FinancialSummaryRepository(session);
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 10000 }, today);
+  const item = await repo.create(
+    { ...sampleExpense, date: '2027-02-19', amountCents: 12000 },
+    today,
+  );
+  await repo.create({ ...sampleExpense, date: today, amountCents: 5000 }, today);
+  const past = await summary.dashboard(today, '2027-02-19');
+  assert.equal(past.closed, true);
+  assert.equal(past.through, '2027-02-19');
+  assert.equal(past.current, null);
+  assert.equal(past.invoices, null);
+  assert.equal(past.carryover.closingCashCents, -2000);
+  assert.equal(past.categories[0].amountCents, 12000);
+  const open = await summary.dashboard(today);
+  assert.equal(open.currentCycleStart, today);
+  assert.equal(open.carryover.previousBalanceCents, -2000);
+  assert.equal(open.categories[0].amountCents, 5000);
+  await repo.edit(item.id, { ...sampleExpense, date: '2027-02-19', amountCents: 6000 }, today);
+  assert.equal((await summary.dashboard(today, '2027-02-19')).carryover.closingCashCents, 4000);
+  assert.equal((await summary.dashboard(today)).carryover.previousBalanceCents, 4000);
+  await assert.rejects(summary.dashboard(today, '2027-03-20'), /futuro/);
+});
+
+test('C32 sem ciclo ou saldo inicial mantém valores desconhecidos, não confunde zero com ausência', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const today = '2027-02-05';
+  const repo = new FinancialSummaryRepository(session);
+  assert.equal(await repo.dashboard(today), null);
+  await new CycleRuleRepository(session).initialize(20);
+  const unknown = await repo.dashboard(today);
+  assert.equal(unknown.current.budget.availableCashCents, null);
+  assert.equal(unknown.current.budget.purchasingCapacityCents, null);
+  assert.deepEqual(unknown.categories, []);
+  await new IncomeRepository(session).saveOpening({ startDate: today, amountCents: 0 }, today);
+  const known = await repo.dashboard(today);
+  assert.equal(known.current.budget.availableCashCents, 0);
+  assert.equal(known.current.budget.purchasingCapacityCents, 0);
+  assert.equal(known.current.salary.plannedCents, null);
+});
+
+test('C32 categorias arquivadas conservam consumo, metas usam alocações e não alteram caixa', async (t) => {
+  const { session, today, aporte, a, set } = await allocationFixture(t);
+  const summary = new FinancialSummaryRepository(session);
+  const expenses = new ExpenseRepository(session);
+  const categories = new CategoryRepository(session);
+  const second = await categories.create('Categoria C32');
+  await expenses.create(
+    { ...sampleExpense, date: today, categoryId: second.id, amountCents: 500 },
+    today,
+  );
+  await expenses.create({ ...sampleExpense, date: today, amountCents: 1000 }, today);
+  await categories.setArchived(second.id, true);
+  const before = await summary.dashboard(today);
+  assert.deepEqual(
+    before.categories.map((item) => item.amountCents),
+    [1000, 500],
+  );
+  assert.equal(before.categories[1].id, second.id);
+  assert.equal(before.flows.consumptionCents, 1500);
+  await set(aporte.id, [allocationEntry(a, 40000)]);
+  const after = await summary.dashboard(today);
+  assert.equal(
+    after.current.investments.goals.find((item) => item.goal.id === a.id).allocatedCents,
+    40000,
+  );
+  assert.equal(after.current.budget.cashCents, before.current.budget.cashCents);
+  assert.equal(after.current.netWorthCents, before.current.netWorthCents);
+  assert.deepEqual(after.categories, before.categories);
+});

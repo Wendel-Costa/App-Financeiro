@@ -325,3 +325,7 @@ persistir saldos derivados ou criar lançamentos de transferência.
 O C31 concentra as rotinas programadas em um coordenador por sessão SQLite,
 com execução atômica e atualização das telas após confirmação. Veja
 [reconciliação central](automacoes-financeiras.md).
+
+O C32 apresenta a Home por meio de `FinancialSummaryRepository.dashboard`,
+reutilizando os cálculos do motor e uma leitura serializada para o ciclo. Veja
+[dashboard](dashboard.md).

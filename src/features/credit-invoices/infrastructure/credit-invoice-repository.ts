@@ -103,24 +103,31 @@ export async function assignInvoice(
   );
   return readInvoice(db, generated.id);
 }
+/** One amount per invoice, optionally restricted to realized purchases through a civil date. */
+export async function readInvoiceSummaries(
+  db: DatabaseReader,
+  through?: string,
+): Promise<InvoiceLine[]> {
+  const date = through ? parseFinancialDate(through) : null;
+  const rows = await db.getAllAsync<Row & { total: number }>(
+    `SELECT ${columns},SUM(e.amount_cents) AS total FROM credit_invoices i
+     JOIN expenses e ON e.invoice_id=i.id AND e.cancelled=0 AND (? IS NULL OR e.date<=?)
+     GROUP BY i.id ORDER BY i.due_date,i.id`,
+    date,
+    date,
+  );
+  return rows.map((row) => ({
+    ...toInvoice(row),
+    totalCents: requireNonNegativeCents(row.total),
+  }));
+}
 export class CreditInvoiceRepository {
   constructor(private readonly session: DatabaseSession) {}
   get(id: string): Promise<CreditInvoice> {
     return this.session.read((db) => readInvoice(db, id));
   }
-  // Load one amount per invoice, independently of the number of purchases.
   summaries(): Promise<InvoiceLine[]> {
-    return this.session.read(async (db) => {
-      const rows = await db.getAllAsync<Row & { total: number }>(
-        `SELECT ${columns},SUM(e.amount_cents) AS total FROM credit_invoices i
-         JOIN expenses e ON e.invoice_id=i.id AND e.cancelled=0 GROUP BY i.id
-         ORDER BY i.due_date,i.id`,
-      );
-      return rows.map((row) => ({
-        ...toInvoice(row),
-        totalCents: requireNonNegativeCents(row.total),
-      }));
-    });
+    return this.session.read((db) => readInvoiceSummaries(db));
   }
   async details(id: string): Promise<InvoiceSummary> {
     const [invoice] = await this.load(null, id);

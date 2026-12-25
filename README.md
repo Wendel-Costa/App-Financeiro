@@ -279,7 +279,7 @@ Os dados financeiros serão armazenados localmente no dispositivo.
 Planilhas pessoais, bancos de dados, backups e credenciais
 não deverão ser incluídos no repositório Git.
 
-O armazenamento financeiro e os mecanismos de backup ainda
+O armazenamento financeiro utiliza SQLite local. Os mecanismos de backup ainda
 serão implementados.
 
 ## Distribuição
@@ -297,6 +297,7 @@ nas etapas correspondentes.
 
 - [Arquitetura](docs/arquitetura.md).
 - [Acompanhamento do desenvolvimento](docs/desenvolvimento.md).
+- [Dashboard da Home](docs/dashboard.md).
 
 Outros documentos serão adicionados conforme a implementação
 dos respectivos módulos.
@@ -304,10 +305,8 @@ dos respectivos módulos.
 ## Limitações atuais
 
 - O aplicativo ainda está em desenvolvimento.
-- A interface inicial é provisória.
-- A navegação principal ainda não foi implementada.
-- O banco de dados financeiro ainda não está disponível.
-- As funcionalidades financeiras ainda serão desenvolvidas.
+- A Home consolidada e as cinco abas estão implementadas.
+- Relatórios, gráficos e mecanismos de backup/restauração ainda serão desenvolvidos.
 - O APK de distribuição ainda não foi gerado.
 
 ## Autoria
