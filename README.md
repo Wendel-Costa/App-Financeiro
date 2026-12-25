@@ -279,8 +279,8 @@ Os dados financeiros serão armazenados localmente no dispositivo.
 Planilhas pessoais, bancos de dados, backups e credenciais
 não deverão ser incluídos no repositório Git.
 
-O armazenamento financeiro utiliza SQLite local. Os mecanismos de backup ainda
-serão implementados.
+O armazenamento financeiro utiliza SQLite local. A exportação de backup TXT já
+está disponível nas configurações; a restauração será implementada posteriormente.
 
 ## Distribuição
 
@@ -299,6 +299,7 @@ nas etapas correspondentes.
 - [Acompanhamento do desenvolvimento](docs/desenvolvimento.md).
 - [Dashboard da Home](docs/dashboard.md).
 - [Relatórios e gráficos](docs/relatorios.md).
+- [Backup financeiro](docs/backup.md).
 
 Outros documentos serão adicionados conforme a implementação
 dos respectivos módulos.
@@ -307,7 +308,7 @@ dos respectivos módulos.
 
 - O aplicativo ainda está em desenvolvimento.
 - A Home consolidada e as cinco abas estão implementadas.
-- Os relatórios por ciclo e período personalizado, com gráficos, estão implementados. Os mecanismos de backup/restauração ainda serão desenvolvidos.
+- Os relatórios por ciclo e período personalizado, com gráficos, estão implementados. A exportação de backup TXT está implementada; a restauração ainda será desenvolvida.
 - O APK de distribuição ainda não foi gerado.
 
 ## Autoria

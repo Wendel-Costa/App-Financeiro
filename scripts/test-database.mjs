@@ -1,3 +1,9 @@
+import { BackupRepository } from '../build/database-tests/features/backups/infrastructure/backup-repository.js';
+import {
+  BACKUP_SCHEMA,
+  BACKUP_TABLES,
+} from '../build/database-tests/features/backups/domain/backup-schema.js';
+import { serializeBackup } from '../build/database-tests/features/backups/domain/backup.js';
 import { FinancialReportRepository } from '../build/database-tests/features/reports/infrastructure/financial-report-repository.js';
 import {
   getAutomationService,
@@ -4489,4 +4495,202 @@ test('C33 período civil sem ciclo configurado, validação de futuro e clipe se
   await assert.rejects(reports.forCycle('2027-02-20', today), /futuro/);
   assert.equal(await count(db, 'income'), 0);
   assert.equal(await count(db, 'expenses'), 0);
+});
+
+test('C35 exporta banco inicializado completo, inclusive tabelas vazias, sem gravar', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  await db.execAsync('PRAGMA query_only=ON');
+  const backup = await new BackupRepository(session).create(
+    '0.1.0',
+    new Date('2027-02-10T15:00:00Z'),
+  );
+  assert.equal(backup.format, 'financeiro-backup');
+  assert.equal(backup.formatVersion, 1);
+  assert.equal(backup.schemaVersion, 18);
+  assert.equal(backup.exportedAt, '2027-02-10T15:00:00.000Z');
+  assert.equal(backup.currency, 'BRL');
+  assert.equal(Object.keys(backup.tables).length, 18);
+  assert.equal(backup.tables.categories.length, 5);
+  assert.deepEqual(backup.tables.expenses, []);
+  assert.deepEqual(backup.sequences, { investment_allocations: null });
+  assert.equal('schema_migrations' in backup.tables, false);
+  assert.equal('active_invoice_payments' in backup.tables, false);
+  assert.deepEqual(JSON.parse(serializeBackup(backup)), backup);
+  assert.equal(await count(db, 'schema_migrations'), 18);
+});
+
+test('C35 copia todos os registros, campos, vínculos, históricos e sequência sem alterar o banco', async (t) => {
+  const {
+    db,
+    session,
+    income,
+    settings,
+    repo,
+    account,
+    card,
+    fixed,
+    occurrences,
+    payments,
+    purchase,
+    options,
+  } = await occurrenceFixture(t);
+  const today = '2027-02-10';
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 400000 }, today);
+  await options(true, false, false);
+  await settings.saveSalary(
+    { amountCents: 300000, receiptDay: 5, autoGenerate: false, accountId: account.id },
+    '2027-01-20',
+  );
+  await new CycleRuleRepository(session).scheduleChange(25, today);
+  const entry = await income.create(
+    {
+      date: '2027-02-01',
+      kind: 'extra',
+      description: 'Ação çã 📚',
+      amountCents: 12345,
+      accountId: null,
+    },
+    today,
+  );
+  await income.cancel(entry.id);
+  await new ExpenseTemplateRepository(session).create(fixedTemplate);
+  await fixed.create(monthly, '2027-01-20');
+  await occurrences.reconcile(today);
+  const expense = await repo.create(
+    { ...sampleExpense, name: 'Compra teste', date: today, amountCents: 9876 },
+    today,
+  );
+  await repo.cancel(expense.id);
+  const charged = await repo.create(purchase, today);
+  const paid = await payments.pay(
+    {
+      invoiceId: charged.invoiceId,
+      accountId: account.id,
+      effectiveOn: '2027-01-25',
+      expectedCents: purchase.amountCents,
+      previousId: null,
+    },
+    today,
+  );
+  await payments.undo(charged.invoiceId, paid.id);
+  const investments = new InvestmentRepository(session);
+  const aporte = await investments.contribute(contributionInput, today);
+  const goals = new GoalRepository(session);
+  const goal = await goals.create(goalInput);
+  const allocations = new AllocationRepository(session);
+  const editor = await allocations.editor(aporte.id, today);
+  await allocations.replace(aporte.id, today, editor.token, [allocationEntry(goal, 20000)]);
+  await investments.redeem(redemptionInput(aporte, 10000), today);
+  await new CategoryRepository(session).setArchived(sampleExpense.categoryId, true);
+  const snapshot = async () => {
+    const result = {};
+    for (const table of BACKUP_TABLES) {
+      result[table] = (
+        await db.getAllAsync(
+          `SELECT * FROM "${table}" ORDER BY "${table === 'settings' ? 'key' : 'id'}"`,
+        )
+      ).map((row) => ({ ...row }));
+    }
+    return result;
+  };
+  const before = await snapshot();
+  assert.ok(Object.values(before).every((rows) => rows.length > 0));
+  // Include a sequence greater than the largest persisted identifier.
+  await db.runAsync("UPDATE sqlite_sequence SET seq=75 WHERE name='investment_allocations'");
+  await db.execAsync('PRAGMA query_only=ON');
+  const document = await new BackupRepository(session).create('0.1.0');
+  assert.deepEqual(document.tables, before);
+  assert.deepEqual(document.sequences, { investment_allocations: 75 });
+  const parsed = JSON.parse(serializeBackup(document));
+  assert.deepEqual(parsed, document);
+  assert.equal(parsed.tables.income.find((row) => row.id === entry.id).description, 'Ação çã 📚');
+  assert.equal(parsed.tables.income.find((row) => row.id === entry.id).cancelled, 1);
+  assert.equal(parsed.tables.expenses.find((row) => row.id === expense.id).cancelled, 1);
+  assert.equal(parsed.tables.invoice_payments.length, 2);
+  assert.equal(parsed.tables.credit_cards.find((row) => row.id === card.id).color, null);
+  assert.deepEqual(await snapshot(), before);
+  assert.equal(
+    (await db.getFirstAsync("SELECT seq FROM sqlite_sequence WHERE name='investment_allocations'"))
+      .seq,
+    75,
+  );
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+  const actualTables = (
+    await db.getAllAsync(
+      "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name<>'schema_migrations' ORDER BY name",
+    )
+  ).map((row) => row.name);
+  assert.deepEqual([...BACKUP_TABLES].sort(), actualTables);
+  for (const table of BACKUP_TABLES) {
+    const columns = (await db.getAllAsync(`PRAGMA table_info("${table}")`)).map((row) => row.name);
+    assert.deepEqual(Object.keys(BACKUP_SCHEMA[table]), columns);
+  }
+});
+
+test('C35 snapshot de leitura permanece consistente durante escrita de outra conexão e libera a fila', async (t) => {
+  const connect = fixture(t);
+  const first = connect();
+  await initializeDatabase(first);
+  const session = new DatabaseSession(first);
+  const second = connect();
+  await initializeDatabase(second);
+  await put(first, 'antes', '1');
+  let continueRead;
+  let started;
+  const entered = new Promise((resolve) => {
+    started = resolve;
+  });
+  const resume = new Promise((resolve) => {
+    continueRead = resolve;
+  });
+  const reading = session.readSnapshot(async (db) => {
+    assert.equal(await count(db, 'settings'), 1);
+    started();
+    await resume;
+    return count(db, 'settings');
+  });
+  await entered;
+  await put(second, 'depois', '2');
+  const queued = session.transaction((db) => put(db, 'fila', '3'));
+  continueRead();
+  assert.equal(await reading, 1);
+  await queued;
+  assert.equal(await count(first, 'settings'), 3);
+  await assert.rejects(
+    session.readSnapshot(async () => {
+      throw new Error('falha de leitura');
+    }),
+    /falha de leitura/,
+  );
+  assert.equal(await session.read((db) => count(db, 'settings')), 3);
+});
+
+test('C35 recusa mudança de esquema mesmo em tabela vazia e recupera leitura após a falha', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const backup = new BackupRepository(session);
+  await db.execAsync('CREATE TABLE unknown_data (id INTEGER PRIMARY KEY)');
+  await assert.rejects(backup.create('0.1.0'), /Tabelas do banco incompatíveis/);
+  await db.execAsync('DROP TABLE unknown_data');
+  await db.execAsync('ALTER TABLE accounts ADD COLUMN extra TEXT');
+  await assert.rejects(backup.create('0.1.0'), /Colunas do banco incompatíveis/);
+  assert.equal(await session.read((db) => count(db, 'accounts')), 0);
+});
+
+test('C35 recusa histórico de migração incompatível ou valor inteiro sem precisão', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const backup = new BackupRepository(session);
+  await db.runAsync("UPDATE schema_migrations SET name='incompatível' WHERE version=18");
+  await assert.rejects(backup.create('0.1.0'), /Histórico de migrações incompatível/);
+  await db.runAsync("UPDATE schema_migrations SET name='investment_allocations' WHERE version=18");
+  await db.execAsync(
+    'INSERT INTO financial_cycle_rules (id,start_day) VALUES (9007199254740992,20)',
+  );
+  await assert.rejects(backup.create('0.1.0'));
+  assert.equal(await session.read((db) => count(db, 'financial_cycle_rules')), 1);
 });

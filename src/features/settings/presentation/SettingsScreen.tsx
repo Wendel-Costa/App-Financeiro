@@ -469,6 +469,20 @@ export default function SettingsScreen() {
           <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
         </Pressable>
       </AppCard>
+      <AppCard style={styles.card}>
+        <AppText variant="heading">Dados e backup</AppText>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Exportar backup"
+          disabled={busy}
+          accessibilityState={{ disabled: busy }}
+          onPress={() => router.push('/backup')}
+          style={styles.link}
+        >
+          <AppText style={styles.toggleLabel}>Exportar backup TXT</AppText>
+          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+        </Pressable>
+      </AppCard>
       <AppCard style={styles.about}>
         <AppText variant="heading">Sobre o aplicativo</AppText>
         <BrandLogo size={80} />

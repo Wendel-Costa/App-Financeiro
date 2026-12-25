@@ -338,3 +338,8 @@ O C34 acrescenta a rota `/relatorios` e a apresentação em `features/reports/pr
 A interface consome exclusivamente o contrato do C33; filtros e gráficos não
 recalculam saldos nem persistem dados. A reconciliação usa o coordenador do C31
 e a navegação principal permanece com cinco abas.
+
+O C35 introduz `features/backups`: manifesto do formato lógico versionado,
+repositório de exportação e serviço de arquivos Android separado da persistência.
+`DatabaseSession.readSnapshot` serializa e mantém a transação de leitura;
+o TXT completo é produzido sem alterar o banco. Consulte [backup](backup.md).

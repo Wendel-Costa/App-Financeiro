@@ -30,7 +30,8 @@
         }
       ],
       "expo-asset",
-      "expo-sqlite"
+      "expo-sqlite",
+      "expo-sharing"
     ],
     "updates": {
       "enabled": false

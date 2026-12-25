@@ -6,6 +6,11 @@ import { getAutomationService } from '../../src/features/automations/infrastruct
 import { Alert } from 'react-native';
 
 import RootLayout from '../../src/app/_layout';
+import BackupRoute from '../../src/app/backup';
+import {
+  saveBackupToFolder,
+  shareBackupFile,
+} from '../../src/features/backups/infrastructure/backup-files';
 import TabLayout from '../../src/app/(tabs)/_layout';
 import HomeRoute from '../../src/app/(tabs)/index';
 import ExpensesRoute from '../../src/app/(tabs)/gastos';
@@ -327,6 +332,18 @@ jest.mock('../../src/features/expenses/infrastructure/expense-repository', () =>
   },
 }));
 
+jest.mock('../../src/features/backups/infrastructure/backup-files', () => ({
+  saveBackupToFolder: jest.fn(async () => ({
+    status: 'saved',
+    fileName: 'financeiro_backup_test.txt',
+  })),
+  shareBackupFile: jest.fn(async () => ({
+    status: 'shared',
+    fileName: 'financeiro_backup_test.txt',
+  })),
+  IncompleteBackupError: class extends Error {},
+}));
+
 const routes = {
   _layout: RootLayout,
   '(tabs)/_layout': TabLayout,
@@ -336,6 +353,7 @@ const routes = {
   '(tabs)/credito': CreditRoute,
   '(tabs)/investimentos': InvestmentsRoute,
   configuracoes: SettingsRoute,
+  backup: BackupRoute,
   categorias: CategoriesRoute,
   contas: AccountsRoute,
   cartoes: CardsRoute,
@@ -2831,5 +2849,65 @@ describe('Relatórios financeiros — C34', () => {
       expect(screen.queryByText(/Os valores podem estar desatualizados/)).toBeNull(),
     );
     expect(await screen.findByText('Caixa no fim do período')).toBeOnTheScreen();
+  });
+});
+
+describe('Exportação de backup — C35', () => {
+  it('abre a exportação pelas configurações, alerta sobre privacidade e volta', async () => {
+    await renderRouter(routes, { initialUrl: '/configuracoes' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Exportar backup' }));
+    await waitFor(() => expect(screen).toHavePathname('/backup'));
+    expect(screen.getByText(/sem senha ou criptografia/)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Salvar em uma pasta' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Compartilhar backup' })).toBeOnTheScreen();
+    await testRouter.back();
+    expect(screen).toHavePathname('/configuracoes');
+  });
+
+  it('informa salvamento e não confunde fechamento do compartilhamento com entrega', async () => {
+    await renderRouter(routes, { initialUrl: '/backup' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar em uma pasta' }));
+    expect(await screen.findByText(/Backup TXT salvo na pasta escolhida/)).toBeOnTheScreen();
+    expect(saveBackupToFolder).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole('button', { name: 'Compartilhar backup' }));
+    expect(await screen.findByText(/Confira se o arquivo foi recebido ou salvo/)).toBeOnTheScreen();
+    expect(shareBackupFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('trata cancelamento, indisponibilidade e falhas permitindo repetir', async () => {
+    jest
+      .mocked(saveBackupToFolder)
+      .mockResolvedValueOnce({ status: 'cancelled' })
+      .mockRejectedValueOnce(new Error('falha'));
+    jest.mocked(shareBackupFile).mockResolvedValueOnce({ status: 'unavailable' });
+    await renderRouter(routes, { initialUrl: '/backup' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar em uma pasta' }));
+    expect(await screen.findByText(/Seleção de pasta cancelada/)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar em uma pasta' }));
+    expect(
+      await screen.findByText('Não foi possível exportar o backup. Tente novamente.'),
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Compartilhar backup' }));
+    expect(await screen.findByText(/Compartilhamento indisponível/)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar em uma pasta' }));
+    expect(await screen.findByText(/Backup TXT salvo na pasta escolhida/)).toBeOnTheScreen();
+  });
+
+  it('bloqueia as duas ações enquanto uma exportação está em andamento', async () => {
+    let finish: (() => void) | undefined;
+    jest.mocked(saveBackupToFolder).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ status: 'saved', fileName: 'financeiro_backup_test.txt' });
+        }),
+    );
+    await renderRouter(routes, { initialUrl: '/backup' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar em uma pasta' }));
+    expect(screen.getByRole('button', { name: 'Salvar em uma pasta' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Compartilhar backup' })).toBeDisabled();
+    expect(screen.getByLabelText('Exportando backup')).toBeOnTheScreen();
+    await act(async () => finish?.());
+    expect(await screen.findByText(/Backup TXT salvo na pasta escolhida/)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Compartilhar backup' })).not.toBeDisabled();
   });
 });

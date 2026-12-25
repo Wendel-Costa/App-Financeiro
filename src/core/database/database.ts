@@ -659,8 +659,12 @@ export const SCHEMA_VERSION = MIGRATIONS.length;
 
 type AppliedMigration = { version: number; name: string };
 
-async function atomic<T>(db: DatabaseConnection, task: () => Promise<T>): Promise<T> {
-  await db.execAsync('BEGIN IMMEDIATE');
+async function atomic<T>(
+  db: DatabaseConnection,
+  task: () => Promise<T>,
+  begin: 'BEGIN IMMEDIATE' | 'BEGIN DEFERRED' = 'BEGIN IMMEDIATE',
+): Promise<T> {
+  await db.execAsync(begin);
   try {
     const result = await task();
     await db.execAsync('COMMIT');
@@ -760,10 +764,23 @@ export class DatabaseSession {
     return this.enqueue(() => task(this.connection));
   }
 
+  /** A consistent SQLite snapshot even if another connection commits concurrently.
+   * The callback receives a read-only interface and shares the session queue. */
+  readSnapshot<T>(task: (db: DatabaseReader) => Promise<T>): Promise<T> {
+    return this.queuedAtomic(() => task(this.connection), 'BEGIN DEFERRED');
+  }
+
   transaction<T>(task: (db: TransactionConnection) => Promise<T>): Promise<T> {
+    return this.queuedAtomic(() => task(this.connection), 'BEGIN IMMEDIATE');
+  }
+
+  private queuedAtomic<T>(
+    task: () => Promise<T>,
+    begin: 'BEGIN IMMEDIATE' | 'BEGIN DEFERRED',
+  ): Promise<T> {
     return this.enqueue(async () => {
       try {
-        return await atomic(this.connection, () => task(this.connection));
+        return await atomic(this.connection, task, begin);
       } catch (error) {
         if (error instanceof AggregateError) {
           this.failed = true;
