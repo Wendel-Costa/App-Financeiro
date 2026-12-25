@@ -1,4 +1,5 @@
 import { addCents, sumCents } from '../../../core/money/money';
+import { attributeCarryoverReserves } from '../../../core/money/cycle-carryover';
 import type { CashDetails } from '../../../core/money/cash-position';
 import type { CreditCard } from '../../credit-cards/domain/credit-card';
 import type { CreditLimit } from '../../credit-cards/domain/credit-limit';
@@ -56,6 +57,7 @@ export type FinancialSummaryInput = Readonly<{
 /** One composition of the existing domain rules, for dashboard/report consumers. No writes. */
 export function calculateFinancialSummary(input: FinancialSummaryInput) {
   const { today, cycle, cash, cards, limits, portfolio, allocations, goals } = input;
+  if (!cash.carryover) throw new Error('Transporte de saldo do ciclo indisponível.');
   const fixed = summarizeOccurrences(input.fixedOccurrences, today);
   const budget = withFixedReserves(cash.cashCents, cash.outflowsCents, fixed.reservedCents);
   const activeLimits = summarizeLimits(cards, limits);
@@ -68,6 +70,10 @@ export function calculateFinancialSummary(input: FinancialSummaryInput) {
     cycle,
     opening: cash.opening,
     flows: cash.cycleFlows,
+    carryover: {
+      ...cash.carryover,
+      ...attributeCarryoverReserves(cash.carryover, fixed.reservedCents),
+    },
     salary: { ...forecast, receivedCents: cash.cycleFlows.salaryCents },
     budget: {
       ...budget,

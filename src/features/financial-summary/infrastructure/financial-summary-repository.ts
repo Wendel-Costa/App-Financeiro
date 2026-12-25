@@ -14,6 +14,30 @@ import { calculateFinancialSummary, type FinancialSummary } from '../domain/fina
 export class FinancialSummaryRepository {
   constructor(private readonly session: DatabaseSession) {}
 
+  /** Cash transport for an elapsed or open cycle, recomputed from corrected movements.
+   * Historical balances are not a versioned audit; no future cash is assumed. */
+  cycleCash(selectedDate: string, today: string) {
+    return this.session.read(async (db) => {
+      const selected = parseFinancialDate(selectedDate);
+      const date = parseFinancialDate(today);
+      const rules = await readRules(db);
+      if (!rules.length) return null;
+      const cycle = resolveFinancialCycle(selected, rules);
+      if (cycle.start > date)
+        throw new RangeError('O ciclo futuro ainda não possui saldo realizado.');
+      const through = cycle.endInclusive < date ? cycle.endInclusive : date;
+      const cash = await readCashDetails(db, through, cycle.start);
+      if (!cash.carryover) throw new Error('Transporte de saldo do ciclo indisponível.');
+      return {
+        cycle,
+        through,
+        closed: cycle.endExclusive <= date,
+        opening: cash.opening,
+        carryover: cash.carryover,
+      };
+    });
+  }
+
   /** Current state, not an audit of historical revisions. Reconciliation belongs to C31.
    * All queries share one queued read; never invoke another session within it. */
   snapshot(today: string): Promise<FinancialSummary | null> {

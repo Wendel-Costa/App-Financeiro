@@ -3512,3 +3512,326 @@ test('C29 aporte no crédito em ciclo anterior e quitação no ciclo atual têm 
   assert.equal(snapshot.budget.cashCents, 140000);
   assert.equal(snapshot.netWorthCents, 200000);
 });
+
+test('C30 transporta saldo anterior positivo sem nova receita, prioriza saídas e reservas', async (t) => {
+  const { session, db, income, repo, fixed, occurrences, card, account, payments } =
+    await occurrenceFixture(t);
+  const today = '2027-02-05';
+  const summary = new FinancialSummaryRepository(session);
+  await income.saveOpening({ startDate: '2027-01-19', amountCents: 50000 }, today);
+  await income.create(
+    {
+      date: '2027-01-21',
+      kind: 'salary',
+      description: 'Salário',
+      amountCents: 300000,
+      accountId: null,
+    },
+    today,
+  );
+  await income.create(
+    {
+      date: '2027-01-22',
+      kind: 'extra',
+      description: 'Extra',
+      amountCents: 20000,
+      accountId: null,
+    },
+    today,
+  );
+  await repo.create(
+    { ...sampleExpense, date: '2027-01-23', amountCents: 30000, paymentMethod: 'cash' },
+    today,
+  );
+  await fixed.create(monthly, '2027-01-20');
+  await occurrences.listForCycle(today, today);
+  let snap = await summary.snapshot(today);
+  assert.equal(snap.carryover.previousBalanceCents, 50000);
+  assert.equal(snap.carryover.priorSurplusUsedCents, 30000);
+  assert.equal(snap.carryover.reservedFromPriorSurplusCents, 10000);
+  assert.equal(snap.carryover.priorSurplusAvailableCents, 10000);
+  const investments = new InvestmentRepository(session);
+  await investments.contribute(contributionInput, today);
+  const credit = await repo.create(
+    {
+      ...sampleExpense,
+      date: '2027-02-02',
+      amountCents: 20000,
+      paymentMethod: 'credit',
+      cardId: card.id,
+    },
+    today,
+  );
+  snap = await summary.snapshot(today);
+  assert.equal(snap.flows.incomeCents, 320000);
+  assert.equal(snap.carryover.priorSurplusUsedCents, 50000);
+  assert.equal(snap.carryover.priorSurplusAvailableCents, 0);
+  assert.equal(snap.carryover.closingCashCents, 240000);
+  assert.equal(snap.budget.availableCashCents, 230000);
+  assert.equal(snap.credit.availableCents, 80000);
+  const nextBefore = await summary.cycleCash('2027-01-19', today);
+  assert.equal(nextBefore.carryover.closingCashCents, 50000);
+  assert.equal(nextBefore.closed, true);
+  await payments.pay(
+    {
+      invoiceId: credit.invoiceId,
+      accountId: account.id,
+      effectiveOn: today,
+      expectedCents: 20000,
+      previousId: null,
+    },
+    today,
+  );
+  snap = await summary.snapshot(today);
+  assert.equal(snap.carryover.closingCashCents, 220000);
+  assert.equal(snap.carryover.outflowsCents, 150000);
+  assert.equal(snap.budget.availableCashCents, 210000);
+  const counts = await Promise.all(
+    ['income', 'expenses', 'invoice_payments', 'fixed_expense_occurrences'].map((table) =>
+      count(db, table),
+    ),
+  );
+  assert.deepEqual(await summary.snapshot(today), snap);
+  assert.deepEqual(
+    await Promise.all(
+      ['income', 'expenses', 'invoice_payments', 'fixed_expense_occurrences'].map((table) =>
+        count(db, table),
+      ),
+    ),
+    counts,
+  );
+});
+
+test('C30 déficit atravessa ciclos vazios e entradas reais abatem saldo negativo', async (t) => {
+  const { session, income, repo, settings } = await occurrenceFixture(t);
+  const summary = new FinancialSummaryRepository(session);
+  const today = '2027-05-01';
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 10000 }, today);
+  await repo.create(
+    { ...sampleExpense, date: '2027-01-21', amountCents: 60000, paymentMethod: 'cash' },
+    today,
+  );
+  await settings.saveSalary(
+    { amountCents: 300000, receiptDay: 10, autoGenerate: false },
+    '2027-01-01',
+  );
+  const empty = await summary.cycleCash('2027-03-01', today);
+  assert.equal(empty.carryover.previousBalanceCents, -50000);
+  assert.equal(empty.carryover.closingCashCents, -50000);
+  assert.equal(empty.carryover.inflowsCents, 0);
+  await income.create(
+    {
+      date: '2027-03-20',
+      kind: 'extra',
+      description: 'Extra',
+      amountCents: 20000,
+      accountId: null,
+    },
+    today,
+  );
+  await repo.create(
+    { ...sampleExpense, date: '2027-03-21', amountCents: 10000, paymentMethod: 'cash' },
+    today,
+  );
+  const partial = await summary.cycleCash('2027-04-01', today);
+  assert.equal(partial.carryover.priorDeficitCoveredCents, 20000);
+  assert.equal(partial.carryover.priorDeficitRemainingCents, 30000);
+  assert.equal(partial.carryover.closingCashCents, -40000);
+  await income.create(
+    {
+      date: '2027-04-20',
+      kind: 'extra',
+      description: 'Extra',
+      amountCents: 50000,
+      accountId: null,
+    },
+    today,
+  );
+  const snap = await summary.snapshot(today);
+  assert.equal(snap.salary.plannedCents, 300000);
+  assert.equal(snap.carryover.previousBalanceCents, -40000);
+  assert.equal(snap.carryover.priorDeficitCoveredCents, 40000);
+  assert.equal(snap.carryover.closingCashCents, 10000);
+  assert.equal(snap.budget.cashCents, 10000);
+});
+
+test('C30 correções no passado atravessam ciclos, inclusive alteração de sinal e reabertura', async (t) => {
+  const connect = fixture(t);
+  const db = connect();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  await new CycleRuleRepository(session).initialize(20);
+  const income = new IncomeRepository(session);
+  const repo = new ExpenseRepository(session);
+  const summary = new FinancialSummaryRepository(session);
+  const today = '2027-04-01';
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 50000 }, today);
+  const extra = await income.create(
+    {
+      date: '2027-02-01',
+      kind: 'extra',
+      description: 'Extra',
+      amountCents: 10000,
+      accountId: null,
+    },
+    today,
+  );
+  const spent = await repo.create(
+    { ...sampleExpense, date: '2027-02-19', amountCents: 30000, paymentMethod: 'cash' },
+    today,
+  );
+  assert.equal((await summary.snapshot(today)).carryover.previousBalanceCents, 30000);
+  await repo.edit(
+    spent.id,
+    { ...sampleExpense, date: '2027-02-20', amountCents: 80000, paymentMethod: 'cash' },
+    today,
+  );
+  assert.equal((await summary.cycleCash('2027-02-19', today)).carryover.closingCashCents, 60000);
+  assert.equal((await summary.snapshot(today)).carryover.previousBalanceCents, -20000);
+  await income.edit(extra.id, { ...extra, amountCents: 50000 }, today);
+  assert.equal((await summary.snapshot(today)).carryover.previousBalanceCents, 20000);
+  await income.cancel(extra.id);
+  assert.equal((await summary.snapshot(today)).carryover.previousBalanceCents, -30000);
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 90000 }, today);
+  assert.equal((await summary.snapshot(today)).carryover.previousBalanceCents, 10000);
+  await repo.cancel(spent.id);
+  assert.equal((await summary.snapshot(today)).carryover.previousBalanceCents, 90000);
+  const reopened = new FinancialSummaryRepository(new DatabaseSession(connect()));
+  assert.deepEqual(await reopened.snapshot(today), await summary.snapshot(today));
+});
+
+test('C30 respeita transição de vigência, dia de fronteira e ciclo futuro', async (t) => {
+  const { session, income, repo } = await occurrenceFixture(t);
+  const summary = new FinancialSummaryRepository(session);
+  const today = '2027-03-03';
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 100000 }, today);
+  await new CycleRuleRepository(session).scheduleChange(25, '2027-02-10');
+  await repo.create(
+    { ...sampleExpense, date: '2027-02-19', amountCents: 10000, paymentMethod: 'cash' },
+    today,
+  );
+  await repo.create(
+    { ...sampleExpense, date: '2027-02-20', amountCents: 20000, paymentMethod: 'cash' },
+    today,
+  );
+  await repo.create(
+    { ...sampleExpense, date: '2027-02-25', amountCents: 30000, paymentMethod: 'cash' },
+    today,
+  );
+  const previous = await summary.cycleCash('2027-02-19', today);
+  const transition = await summary.cycleCash('2027-02-22', today);
+  const open = await summary.cycleCash('2027-03-24', today);
+  assert.equal(previous.cycle.endExclusive, '2027-02-20');
+  assert.equal(previous.carryover.closingCashCents, 90000);
+  assert.equal(transition.cycle.endExclusive, '2027-02-25');
+  assert.equal(transition.carryover.previousBalanceCents, 90000);
+  assert.equal(transition.carryover.closingCashCents, 70000);
+  assert.equal(open.carryover.previousBalanceCents, 70000);
+  assert.equal(open.carryover.closingCashCents, 40000);
+  assert.equal(open.through, today);
+  assert.equal(open.closed, false);
+  await assert.rejects(summary.cycleCash('2027-03-25', today), /futuro/);
+});
+
+test('C30 sem saldo inicial ou antes da data de controle não inventa transporte', async (t) => {
+  const { session, income, repo } = await occurrenceFixture(t);
+  const summary = new FinancialSummaryRepository(session);
+  const today = '2027-02-05';
+  await repo.create(
+    { ...sampleExpense, date: '2027-01-20', amountCents: 20000, paymentMethod: 'cash' },
+    today,
+  );
+  const unknown = await summary.snapshot(today);
+  assert.equal(unknown.carryover.source, 'unknown');
+  assert.equal(unknown.carryover.closingCashCents, null);
+  await income.saveOpening({ startDate: '2027-01-25', amountCents: 0 }, today);
+  const first = await summary.snapshot(today);
+  assert.equal(first.carryover.source, 'opening');
+  assert.equal(first.carryover.openingAppliedCents, 0);
+  assert.equal(first.carryover.previousBalanceCents, null);
+  assert.equal(first.carryover.outflowsCents, 0);
+  assert.equal(first.flows.cashConsumptionCents, 20000);
+  const before = await summary.cycleCash('2027-01-19', today);
+  assert.equal(before.carryover.source, 'unknown');
+  assert.equal(before.carryover.closingCashCents, null);
+  const later = await summary.cycleCash('2027-02-20', '2027-02-20');
+  assert.equal(later.carryover.source, 'carryover');
+  assert.equal(later.carryover.previousBalanceCents, 0);
+});
+
+test('C30 reserva pendente não vira perda no encerramento e pagamento corrigido muda o transporte', async (t) => {
+  const { session, income, fixed, occurrences, repo, card, account, payments } =
+    await occurrenceFixture(t);
+  const summary = new FinancialSummaryRepository(session);
+  const today = '2027-02-25';
+  await income.saveOpening({ startDate: '2027-01-19', amountCents: 100000 }, today);
+  await fixed.create(monthly, '2027-01-20');
+  await occurrences.listForCycle('2027-02-19', '2027-02-19');
+  const pending = await summary.snapshot('2027-02-19');
+  assert.equal(pending.budget.availableCashCents, 90000);
+  assert.equal(pending.carryover.closingCashCents, 100000);
+  const buy = await repo.create(
+    {
+      ...sampleExpense,
+      date: '2027-02-18',
+      amountCents: 30000,
+      paymentMethod: 'credit',
+      cardId: card.id,
+    },
+    today,
+  );
+  assert.equal((await summary.snapshot(today)).carryover.previousBalanceCents, 100000);
+  const payment = await payments.pay(
+    {
+      invoiceId: buy.invoiceId,
+      accountId: account.id,
+      effectiveOn: today,
+      expectedCents: 30000,
+      previousId: null,
+    },
+    today,
+  );
+  let snap = await summary.snapshot(today);
+  assert.equal(snap.carryover.previousBalanceCents, 100000);
+  assert.equal(snap.carryover.priorSurplusUsedCents, 30000);
+  assert.equal(snap.carryover.closingCashCents, 70000);
+  const corrected = await payments.correct(
+    {
+      invoiceId: buy.invoiceId,
+      accountId: account.id,
+      effectiveOn: '2027-02-19',
+      expectedCents: 30000,
+      previousId: payment.id,
+    },
+    today,
+  );
+  snap = await summary.snapshot(today);
+  assert.equal(snap.carryover.previousBalanceCents, 70000);
+  assert.equal(snap.carryover.priorSurplusUsedCents, 0);
+  assert.equal(snap.carryover.closingCashCents, 70000);
+  await payments.undo(buy.invoiceId, corrected.id);
+  assert.equal((await summary.snapshot(today)).carryover.previousBalanceCents, 100000);
+});
+
+test('C30 resgate devolve caixa e cobre déficit sem ser receita; correção recalcula ciclo seguinte', async (t) => {
+  const { session, income } = await occurrenceFixture(t);
+  const summary = new FinancialSummaryRepository(session);
+  const investments = new InvestmentRepository(session);
+  const today = '2027-04-01';
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 50000 }, today);
+  const deposit = await investments.contribute(contributionInput, today);
+  const redemption = await investments.redeem(redemptionInput(deposit, 60000, '2027-02-20'), today);
+  const recovered = await summary.cycleCash('2027-03-01', today);
+  assert.equal(recovered.carryover.previousBalanceCents, -50000);
+  assert.equal(recovered.carryover.inflowsCents, 60000);
+  assert.equal(recovered.carryover.priorDeficitCoveredCents, 50000);
+  assert.equal(recovered.carryover.closingCashCents, 10000);
+  const next = await summary.snapshot(today);
+  assert.equal(next.carryover.previousBalanceCents, 10000);
+  assert.equal(next.flows.incomeCents, 0);
+  assert.equal(next.investments.netCapitalCents, 40000);
+  await investments.cancelRedemption(redemption.id, redemption.version);
+  const corrected = await summary.snapshot(today);
+  assert.equal(corrected.carryover.previousBalanceCents, -50000);
+  assert.equal(corrected.investments.netCapitalCents, 100000);
+});

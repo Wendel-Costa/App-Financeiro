@@ -1,4 +1,4 @@
-# Motor único de cálculos financeiros — C29
+# Motor único de cálculos financeiros — C29/C30
 
 A consulta `FinancialSummaryRepository.snapshot(today)` lê os dados atuais do SQLite
 em uma única operação serializada da `DatabaseSession`, sem encadear sessões,
@@ -50,13 +50,68 @@ limites, cartões, ocorrências, carteira e metas são reutilizados pelos reposi
 existentes e pela consolidação. O domínio compõe as regras de reserva, limite,
 carteira e metas já validadas, sem duplicar fórmulas nas futuras telas.
 
-## Limites do C29
+## Limites do C30
 
 A leitura representa o estado atual, não uma auditoria histórica de revisões de
 cartões, metas, alocações ou ocorrências. Para reservas atualizadas, as automações
 existentes devem ter reconciliado previamente o ciclo; a centralização desse
-processo pertence ao C31. Não há transferência explícita entre ciclos (C30),
-dashboard (C32), nem relatórios históricos (C33). O banco permanece na versão 18.
+processo pertence ao C31. O transporte de caixa do C30 é calculado, não persistido como lançamento.
+Não há dashboard (C32), nem relatórios históricos completos (C33). O banco permanece na versão 18.
+
+## Transporte entre ciclos — C30
+
+A propriedade `carryover` da consulta consolidada distingue saldo informado no
+primeiro ciclo (`opening`), saldo assinado vindo de ciclos anteriores
+(`carryover`) e saldo desconhecido (`unknown`). A data de início do controle
+continua sendo respeitada, inclusive se estiver no meio do período.
+
+`FinancialSummaryRepository.cycleCash(selectedDate, today)` retorna o intervalo
+real do ciclo selecionado, o último dia observado, se o ciclo terminou, a
+referência de saldo inicial e o transporte do caixa. O ciclo aberto é calculado
+até hoje, e o encerrado até seu último dia inclusivo. Ciclos futuros são
+rejeitados; sem regra de ciclo, a consulta retorna `null`. O método não calcula
+previsões ou o estado histórico de metas, cartões e reservas.
+
+- `previousBalanceCents`: caixa assinado no fechamento anterior (positivo,
+  zero ou negativo). É nulo antes do início do controle ou no primeiro ciclo,
+  quando `openingAppliedCents` recebe o saldo inicial informado.
+- `startingCashCents`: caixa de partida conhecido, inclusive zero. Não é renda.
+- `inflowsCents` e `outflowsCents`: recebimentos reais + resgates e saídas
+  em dinheiro no trecho acompanhado do ciclo, respectivamente.
+- `priorSurplusUsedCents`: mínimo entre o saldo anterior positivo e as
+  saídas efetivas; novos recebimentos só são atribuídos às saídas após esse
+  saldo. `priorSurplusRemainingCents` é o restante.
+- `priorDeficitCoveredCents`: mínimo entre o déficit anterior e as entradas
+  efetivas de caixa; `priorDeficitRemainingCents` mantém o déficit anterior
+  não compensado. Novas saídas podem aumentar o déficit final.
+- `closingCashCents`: caixa de partida + entradas efetivas de caixa − saídas.
+  No ciclo aberto, representa o saldo até a consulta, não uma previsão.
+  Este valor é a base do transporte para o ciclo seguinte.
+- Na consulta consolidada, `reservedFromPriorSurplusCents` atribui reservas
+  vigentes ao restante do saldo anterior positivo, até o limite deste.
+  `priorSurplusAvailableCents` desconta essa atribuição provisória. Reservas
+  não são novas despesas e nunca alteram o caixa transportado. Se forem
+  pagas, a saída efetiva é contabilizada uma vez, na data real do pagamento.
+
+As atribuições são agregadas por ciclo; não simulam ordem intradiária, contas
+bancárias ou transferências bancárias reais. Crédito livre e salário previsto
+não são transportados como caixa. Compras no crédito somente afetam o caixa
+na quitação; aportes à vista e resgates entram normalmente. Sem saldo inicial
+efetivo, os valores de posição e atribuição são nulos, não zero.
+
+Exemplo: saldo anterior de R$ 500, entradas de R$ 3.200, Pix de R$ 300 e reserva
+de R$ 100. São consumidos R$ 300 do saldo anterior e provisoriamente reservados
+mais R$ 100, restando R$ 100 dele livres. Após um aporte à vista de R$ 1.000,
+todo o saldo anterior foi consumido, o caixa é R$ 2.400 e o dinheiro disponível
+é R$ 2.300. O transporte considera apenas caixa, não a soma de caixa e crédito.
+
+Cada leitura usa os movimentos vigentes e o saldo inicial do SQLite.
+Corrigir data ou valor, cancelar, desfazer uma quitação ou ajustar o saldo
+inicial altera o resultado dos ciclos afetados e de todos os seguintes.
+Ciclos vazios preservam o saldo de fechamento anterior. Não há tabela de
+transportes, fechamento irreversível, automação nova, lançamento duplicado ou
+cache a invalidar. O resultado histórico é recalculado com as correções
+conhecidas hoje, e não com uma fotografia do que era conhecido naquela data.
 
 ## Validação
 
@@ -65,3 +120,7 @@ previsão conforme vigência. Os testes SQLite executam operações reais e comp
 o caso integrado de referência com os repositórios anteriores, além de saldo
 desconhecido, correção retroativa, quitação/estorno, crédito arquivado, metas,
 resgates, reservas e leituras repetidas sem gravações.
+
+O C30 acrescenta testes de transporte positivo e negativo, saldo desconhecido,
+ciclos vazios, alterações de fronteira, reabertura, correções retroativas,
+resgates e atribuição de reservas sem gravações adicionais.

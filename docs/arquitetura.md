@@ -316,3 +316,8 @@ consolidada para as próximas etapas. As regras de domínio são compostas em
 `financial-summary/domain` e os movimentos de caixa são compartilhados com os
 repositórios existentes. Consulte [motor financeiro](motor-financeiro.md)
 para campos, fórmulas, limites e diferenças entre previsão e realização.
+
+No C30, o caixa anterior é derivado do mesmo leitor e transportado com sinal
+positivo ou negativo. A consulta de caixa por ciclo aplica as vigências de
+calendário e recalcula os fechamentos a partir dos registros corrigidos, sem
+persistir saldos derivados ou criar lançamentos de transferência.

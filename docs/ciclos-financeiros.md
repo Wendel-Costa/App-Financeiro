@@ -51,9 +51,9 @@ não altera registros existentes. `list()` retorna vazio antes da configuração
 programa ou revisa a mudança de modo atômico, sem sobrescrever histórico vigente.
 
 Os períodos são derivados deterministicamente das regras versionadas, sem
-materializar antecipadamente ciclos vazios ou futuros. A tabela de ciclos
-materializados será introduzida se necessária para vínculos e consolidação de
-saldo, quando os módulos financeiros passarem a persistir movimentos.
+materializar antecipadamente ciclos vazios ou futuros. No C30, o transporte de caixa é derivado diretamente dos movimentos já
+persistidos, sem tabela de ciclos materializados nem lançamentos de transferência.
+Consulte [motor financeiro](motor-financeiro.md#transporte-entre-ciclos--c30).
 
 ## Testes
 

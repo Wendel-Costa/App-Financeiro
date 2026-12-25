@@ -2,12 +2,15 @@ import type { DatabaseReader } from '../database/database';
 import { parseFinancialDate } from '../dates/dates';
 import { readFinancialMovements, summarizeMovements } from './financial-movements';
 import { addCents } from './money';
+import { calculateCycleCarryover, type CycleCashSource } from './cycle-carryover';
 
 /** Cash is anchored at the opening balance; earlier records are already reflected in it.
  * Cycle activity remains available separately, including explicit retroactive records. */
 export async function readCashDetails(db: DatabaseReader, today: string, cycleStart?: string) {
   const end = parseFinancialDate(today);
   const cycle = cycleStart ? parseFinancialDate(cycleStart) : undefined;
+  if (cycle && cycle > end)
+    throw new RangeError('O início do ciclo não pode ser posterior à consulta.');
   const opening = await db.getFirstAsync<{ start_date: string; amount_cents: number }>(
     'SELECT start_date,amount_cents FROM opening_balance WHERE id=1 AND start_date<=?',
     end,
@@ -20,14 +23,31 @@ export async function readCashDetails(db: DatabaseReader, today: string, cycleSt
       : (opening?.start_date ?? cycle);
   const rows = start ? await readFinancialMovements(db, start, end) : [];
   const tracked = opening ? rows.filter((row) => row.day >= opening.start_date) : rows;
-  const trackedFlows = summarizeMovements(tracked);
   const cycleFlows = summarizeMovements(rows.filter((row) => row.day >= (cycle ?? start ?? end)));
-  const trackedCycle = cycle
-    ? summarizeMovements(tracked.filter((row) => row.day >= cycle))
-    : trackedFlows;
+  const trackedCycle = summarizeMovements(
+    cycle ? tracked.filter((row) => row.day >= cycle) : tracked,
+  );
+  let source: CycleCashSource = { kind: 'unknown' };
+  if (opening) {
+    if (cycle && opening.start_date < cycle) {
+      const prior = summarizeMovements(tracked.filter((row) => row.day < cycle));
+      source = {
+        kind: 'carryover',
+        amountCents: addCents(opening.amount_cents, prior.cashChangeCents),
+      };
+    } else {
+      source = { kind: 'opening', amountCents: opening.amount_cents };
+    }
+  }
+  const position = calculateCycleCarryover(
+    source,
+    addCents(trackedCycle.incomeCents, trackedCycle.redemptionCents),
+    trackedCycle.outflowsCents,
+  );
   return {
     opening: opening ? { startDate: opening.start_date, amountCents: opening.amount_cents } : null,
-    cashCents: opening ? addCents(opening.amount_cents, trackedFlows.cashChangeCents) : null,
+    cashCents: position.closingCashCents,
+    carryover: cycle ? position : null,
     outflowsCents: trackedCycle.outflowsCents,
     cycleFlows,
   };
