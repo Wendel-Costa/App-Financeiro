@@ -333,3 +333,8 @@ reutilizando os cálculos do motor e uma leitura serializada para o ciclo. Veja
 O C33 acrescenta consultas de relatórios somente de leitura em `features/reports`.
 Reutiliza os leitores de caixa e classificação do motor e prepara séries temporais
 por dia, mês ou ciclo sem depender da interface. Consulte [relatórios](relatorios.md).
+
+O C34 acrescenta a rota `/relatorios` e a apresentação em `features/reports/presentation`.
+A interface consome exclusivamente o contrato do C33; filtros e gráficos não
+recalculam saldos nem persistem dados. A reconciliação usa o coordenador do C31
+e a navegação principal permanece com cinco abas.

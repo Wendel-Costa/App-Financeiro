@@ -37,6 +37,19 @@ import SettingsRoute from '../../src/app/configuracoes';
 import CategoriesRoute from '../../src/app/categorias';
 import AccountsRoute from '../../src/app/contas';
 import IncomeRoute from '../../src/app/entradas';
+import ReportsRoute from '../../src/app/relatorios';
+import {
+  FinancialReportRepository,
+  type FinancialReport,
+} from '../../src/features/reports/infrastructure/financial-report-repository';
+import {
+  reportPeriod,
+  reportBuckets,
+  type ReportGrouping,
+  type ReportCash,
+} from '../../src/features/reports/domain/financial-report';
+import { PAYMENT_METHODS } from '../../src/features/expenses/domain/expense';
+import * as dates from '../../src/core/dates/dates';
 import ExpenseDetailsRoute from '../../src/app/gasto-detalhes';
 import ExpenseEditorRoute from '../../src/app/gasto-formulario';
 import TemplatesRoute from '../../src/app/gastos-rapidos';
@@ -83,6 +96,17 @@ jest.mock(
     },
   }),
 );
+
+jest.mock('../../src/features/reports/infrastructure/financial-report-repository', () => ({
+  FinancialReportRepository: class {
+    async forCycle(): Promise<FinancialReport | null> {
+      return null;
+    }
+    async forPeriod(): Promise<FinancialReport> {
+      throw new Error('Relatório não configurado.');
+    }
+  },
+}));
 
 // Navigation is tested independently from the native SQLite bridge.
 // Actual SQL is tested separately by scripts/test-database.mjs.
@@ -318,6 +342,7 @@ const routes = {
   fatura: InvoiceRoute,
   'cartao-formulario': CardEditorRoute,
   entradas: IncomeRoute,
+  relatorios: ReportsRoute,
   'gasto-detalhes': ExpenseDetailsRoute,
   'fixo-formulario': FixedEditorRoute,
   'fixo-cobranca': FixedOccurrenceRoute,
@@ -2562,5 +2587,249 @@ describe('C32 Home consolidada', () => {
     await waitFor(() => expect(cancel).toHaveBeenCalledWith('home-quick'));
     await waitFor(() => expect(screen.getAllByText(formatBRL(50000)).length).toBeGreaterThan(0));
     expect(screen).toHavePathname('/');
+  });
+});
+
+const REPORT_TODAY = '2027-02-12';
+const REPORT_RULES = [{ startDay: 1, effectiveFrom: null }] as const;
+function reportFixture(
+  grouping: ReportGrouping,
+  anchor: string | null = REPORT_TODAY,
+  from = '2027-01-01',
+  through = '2027-02-28',
+): FinancialReport {
+  const cycle = anchor ? resolveFinancialCycle(anchor, REPORT_RULES) : null;
+  const period = reportPeriod(
+    cycle?.start ?? from,
+    cycle?.endInclusive ?? through,
+    REPORT_TODAY,
+    cycle,
+  );
+  const flows = summarizeMovements([
+    { day: period.from, kind: 'salary', amountCents: 50000 },
+    { day: period.from, kind: 'creditConsumption', amountCents: 6000 },
+    { day: period.from, kind: 'cashContribution', amountCents: 2000 },
+    { day: period.from, kind: 'invoicePayment', amountCents: 1000 },
+  ]);
+  const unknown: ReportCash = {
+    openingCents: null,
+    closingCents: null,
+    trackedFrom: null,
+    trackedOpeningCents: null,
+    trackedInflowsCents: null,
+    trackedOutflowsCents: null,
+    trackedChangeCents: null,
+  };
+  const cash: ReportCash = {
+    ...unknown,
+    closingCents: -12345,
+    trackedFrom: period.through,
+    trackedOpeningCents: -12345,
+    trackedInflowsCents: 0,
+    trackedOutflowsCents: 0,
+    trackedChangeCents: 0,
+  };
+  const buckets = reportBuckets(period, grouping, REPORT_RULES);
+  return {
+    period,
+    grouping,
+    flows,
+    cash,
+    series: buckets.map((bucket, index) => ({
+      ...bucket,
+      flows: index ? summarizeMovements([]) : flows,
+      cash: index === buckets.length - 1 ? cash : unknown,
+    })),
+    categories: Array.from({ length: 6 }, (_, index) => ({
+      id: String(index),
+      name: `Categoria de relatório ${index + 1}`,
+      amountCents: 1000,
+    })),
+    paymentMethods: PAYMENT_METHODS.map((method) => ({
+      method,
+      consumptionCents: method === 'credit' ? 6000 : 0,
+      contributionCents: method === 'pix' ? 2000 : 0,
+    })),
+    forecast:
+      cycle && cycle.endExclusive > REPORT_TODAY
+        ? {
+            asOf: period.today,
+            cycle,
+            salary: { plannedCents: 60000, pendingCents: 10000, schedule: [] },
+            fixed: {
+              plannedCents: 1000,
+              pendingCents: 1000,
+              paidCents: 0,
+              overdueCents: 0,
+              reservedCents: 200,
+              pendingCreditCents: 0,
+            },
+          }
+        : null,
+  };
+}
+
+describe('Relatórios financeiros — C34', () => {
+  beforeEach(() => {
+    jest.spyOn(dates, 'todayLocal').mockReturnValue(dates.parseFinancialDate(REPORT_TODAY));
+  });
+
+  it('abre relatórios pela Home e volta às cinco abas', async () => {
+    await renderRouter(routes);
+    await fireEvent.press(screen.getByRole('button', { name: 'Abrir relatórios' }));
+    await waitFor(() => expect(screen).toHavePathname('/relatorios'));
+    expect(await screen.findByText(/Configure o ciclo financeiro ou consulte/)).toBeOnTheScreen();
+    await testRouter.back();
+    expect(screen).toHavePathname('/');
+    expect(screen.getByTestId('tab-home')).toBeOnTheScreen();
+  });
+
+  it('exibe valores reais, recorte, previsão separada, categorias e páginas da série', async () => {
+    const load = jest
+      .spyOn(FinancialReportRepository.prototype, 'forCycle')
+      .mockResolvedValue(reportFixture('day'));
+    await renderRouter(routes, { initialUrl: '/relatorios' });
+    expect(await screen.findByText('Caixa no fim do período')).toBeOnTheScreen();
+    expect(load).toHaveBeenCalledWith(REPORT_TODAY, REPORT_TODAY, 'day');
+    expect(screen.getByText('Realizado: 01/02/2027 – 12/02/2027')).toBeOnTheScreen();
+    expect(screen.getByText(/Valores realizados somente até hoje/)).toBeOnTheScreen();
+    expect(screen.getByText('Previsões do ciclo atual')).toBeOnTheScreen();
+    expect(screen.getAllByText(formatBRL(-12345)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Não informado').length).toBeGreaterThan(0);
+    expect(screen.getByText('Compras por forma de pagamento')).toBeOnTheScreen();
+    expect(screen.getByText('1–7 de 12')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Próximos pontos' }));
+    expect(screen.getByText('8–12 de 12')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Próximos pontos' })).toBeDisabled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Pontos anteriores' }));
+    expect(screen.getByText('1–7 de 12')).toBeOnTheScreen();
+    expect(screen.queryByText('Categoria de relatório 6')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ver todas as categorias' }));
+    expect(screen.getByText('Categoria de relatório 6')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Mostrar menos categorias' }));
+    expect(screen.queryByText('Categoria de relatório 6')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ver composição dos movimentos' }));
+    expect(screen.getByText('Faturas quitadas')).toBeOnTheScreen();
+  });
+
+  it('navega ciclos anteriores e próximos sem consultar ciclo futuro', async () => {
+    const load = jest
+      .spyOn(FinancialReportRepository.prototype, 'forCycle')
+      .mockImplementation(async (anchor, _today, grouping = 'day') =>
+        reportFixture(grouping, anchor),
+      );
+    await renderRouter(routes, { initialUrl: '/relatorios' });
+    expect(await screen.findByText('02/2027 · Atual')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Próximo ciclo' })).toBeDisabled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ciclo anterior' }));
+    expect(await screen.findByText('01/2027 · Encerrado')).toBeOnTheScreen();
+    expect(screen.queryByText('Previsões do ciclo atual')).toBeNull();
+    expect(load).toHaveBeenLastCalledWith('2027-01-31', REPORT_TODAY, 'day');
+    await fireEvent.press(screen.getByRole('button', { name: 'Meses' }));
+    await waitFor(() => expect(load).toHaveBeenLastCalledWith('2027-01-31', REPORT_TODAY, 'month'));
+    await screen.findByText('01/2027 · Encerrado');
+    await fireEvent.press(screen.getByRole('button', { name: 'Próximo ciclo' }));
+    expect(await screen.findByText('02/2027 · Atual')).toBeOnTheScreen();
+    expect(load).toHaveBeenLastCalledWith('2027-02-01', REPORT_TODAY, 'month');
+    expect(screen.getByRole('button', { name: 'Próximo ciclo' })).toBeDisabled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ciclo anterior' }));
+    await screen.findByText('01/2027 · Encerrado');
+    await fireEvent.press(screen.getByRole('button', { name: 'Voltar ao ciclo atual' }));
+    expect(await screen.findByText('02/2027 · Atual')).toBeOnTheScreen();
+    expect(load).toHaveBeenLastCalledWith(REPORT_TODAY, REPORT_TODAY, 'month');
+  });
+
+  it('permite período sem ciclo, valida datas e só aplica filtros editados por confirmação', async () => {
+    const load = jest
+      .spyOn(FinancialReportRepository.prototype, 'forPeriod')
+      .mockImplementation(async (from, through, _today, grouping = 'month') =>
+        reportFixture(grouping, null, from, through),
+      );
+    await renderRouter(routes, { initialUrl: '/relatorios' });
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Consultar período personalizado' }),
+    );
+    expect(await screen.findByText('Caixa no fim do período')).toBeOnTheScreen();
+    expect(load).toHaveBeenCalledTimes(1);
+    await fireEvent.changeText(screen.getByLabelText('Data inicial'), '2027-02-30');
+    await fireEvent.press(screen.getByRole('button', { name: 'Aplicar período' }));
+    expect(screen.getByText('Informe datas válidas no formato AAAA-MM-DD.')).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText('Data inicial'), '2027-03-01');
+    await fireEvent.changeText(screen.getByLabelText('Data final'), '2027-03-02');
+    await fireEvent.press(screen.getByRole('button', { name: 'Aplicar período' }));
+    expect(
+      screen.getByText('O período futuro ainda não possui valores realizados.'),
+    ).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText('Data final'), '2027-01-31');
+    await fireEvent.press(screen.getByRole('button', { name: 'Aplicar período' }));
+    expect(
+      screen.getByText('A data inicial deve ser anterior ou igual à final.'),
+    ).toBeOnTheScreen();
+    expect(load).toHaveBeenCalledTimes(1);
+    await fireEvent.changeText(screen.getByLabelText('Data inicial'), '2027-01-01');
+    await fireEvent.changeText(screen.getByLabelText('Data final'), '2027-02-28');
+    await fireEvent.press(screen.getByRole('button', { name: 'Ciclos' }));
+    expect(screen.getByText('Alterações ainda não aplicadas.')).toBeOnTheScreen();
+    expect(load).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole('button', { name: 'Aplicar período' }));
+    expect(await screen.findByText('Realizado: 01/01/2027 – 12/02/2027')).toBeOnTheScreen();
+    expect(load).toHaveBeenLastCalledWith('2027-01-01', '2027-02-28', REPORT_TODAY, 'cycle');
+    expect(screen.queryByText('Previsões do ciclo atual')).toBeNull();
+  });
+
+  it('não exibe resposta antiga após troca de filtro e permite recuperar erro de consulta', async () => {
+    let complete: ((report: FinancialReport) => void) | undefined;
+    const cycleLoad = jest
+      .spyOn(FinancialReportRepository.prototype, 'forCycle')
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            complete = resolve;
+          }),
+      );
+    const periodLoad = jest
+      .spyOn(FinancialReportRepository.prototype, 'forPeriod')
+      .mockRejectedValueOnce(new Error('Configure o ciclo financeiro para agrupar por ciclos.'))
+      .mockResolvedValue(reportFixture('month', null, '2027-02-01', REPORT_TODAY));
+    await renderRouter(routes, { initialUrl: '/relatorios' });
+    await waitFor(() => expect(cycleLoad).toHaveBeenCalled());
+    await fireEvent.press(screen.getByRole('button', { name: 'Período personalizado' }));
+    expect(
+      await screen.findByText('Configure o ciclo financeiro para agrupar por ciclos.'),
+    ).toBeOnTheScreen();
+    await act(async () => {
+      complete?.(reportFixture('day'));
+    });
+    expect(screen.queryByText('Previsões do ciclo atual')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Tentar novamente' }));
+    expect(await screen.findByText('Caixa no fim do período')).toBeOnTheScreen();
+    expect(periodLoad).toHaveBeenCalledTimes(2);
+  });
+
+  it('recarrega após notificação, sem reconciliar ao alterar agrupamento, e permite reconciliar novamente', async () => {
+    const service = getAutomationService(null as unknown as DatabaseSession);
+    const load = jest
+      .spyOn(FinancialReportRepository.prototype, 'forCycle')
+      .mockImplementation(async (anchor, _today, grouping = 'day') =>
+        reportFixture(grouping, anchor),
+      );
+    await renderRouter(routes, { initialUrl: '/relatorios' });
+    await screen.findByText('Caixa no fim do período');
+    const initial = jest.mocked(service.reconcile).mock.calls.length;
+    await fireEvent.press(screen.getByRole('button', { name: 'Meses' }));
+    await waitFor(() => expect(load).toHaveBeenLastCalledWith(REPORT_TODAY, REPORT_TODAY, 'month'));
+    expect(await screen.findByText('Caixa no fim do período')).toBeOnTheScreen();
+    expect(service.reconcile).toHaveBeenCalledTimes(initial);
+    const listener = jest.mocked(service.subscribe).mock.calls.at(-1)?.[0];
+    expect(listener).toBeDefined();
+    const before = load.mock.calls.length;
+    await act(async () => listener?.({ status: 'error', today: REPORT_TODAY }));
+    expect(await screen.findByText(/Os valores podem estar desatualizados/)).toBeOnTheScreen();
+    await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(before));
+    await fireEvent.press(screen.getByRole('button', { name: 'Reconciliar novamente' }));
+    await waitFor(() =>
+      expect(screen.queryByText(/Os valores podem estar desatualizados/)).toBeNull(),
+    );
+    expect(await screen.findByText('Caixa no fim do período')).toBeOnTheScreen();
   });
 });

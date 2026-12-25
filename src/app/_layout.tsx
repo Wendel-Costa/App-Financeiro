@@ -32,6 +32,7 @@ export default function RootLayout() {
           <Stack.Screen name="fatura" options={{ title: 'Fatura' }} />
           <Stack.Screen name="cartoes" options={{ title: 'Cartões de crédito' }} />
           <Stack.Screen name="cartao-formulario" options={{ title: 'Novo cartão' }} />
+          <Stack.Screen name="relatorios" options={{ title: 'Relatórios' }} />
           <Stack.Screen name="entradas" options={{ title: 'Entradas' }} />
           <Stack.Screen name="gastos-rapidos" options={{ title: 'Gastos rápidos' }} />
           <Stack.Screen name="gasto-modelo-formulario" options={{ title: 'Novo modelo' }} />

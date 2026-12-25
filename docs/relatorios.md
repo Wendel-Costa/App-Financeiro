@@ -1,7 +1,8 @@
-# Consultas financeiras — C33
+# Relatórios financeiros — C33 e C34
 
-O módulo `src/features/reports` prepara a interface de relatórios do C34.
-Não adiciona tela, aba, rota, tabela, migração, dependência ou dados de exemplo.
+O C33 introduziu as consultas em `src/features/reports`. O C34 integra a interface
+e os gráficos ao mesmo módulo, sem alterar consultas, tabelas ou migrações.
+Não há dependências novas nem dados de exemplo no aplicativo.
 
 ## Contrato de leitura
 
@@ -107,3 +108,51 @@ ou no meio do período, déficits, dias vazios, categorias arquivadas,
 cancelamentos, aportes, resgates, pagamentos em outro ciclo, correções,
 estornos e equivalência com a Home. Uma consulta é testada sob
 `PRAGMA query_only=ON` para comprovar que nenhuma escrita é necessária.
+
+
+## Interface e gráficos — C34
+
+A Home abre a rota `/relatorios` pelo botão Relatórios, sem criar uma sexta
+aba. A tela funciona offline e oferece:
+
+- seleção do ciclo atual, navegação por ciclos encerrados e retorno ao atual;
+- período personalizado com datas inclusivas no formato AAAA-MM-DD, validação
+  das datas e botão Aplicar período; editar os campos não dispara consultas;
+- agrupamento da evolução por dia, mês civil ou ciclo financeiro;
+- aviso quando o fim pedido ultrapassa hoje e indicação do intervalo efetivamente
+  observado; períodos totalmente futuros não são aceitos;
+- posição de caixa com abertura, fechamento, trecho acompanhado e variação,
+  mantendo valores desconhecidos distintos de zero;
+- composição dos movimentos realizados, consumo por categoria (participação no
+  consumo total) e compras por forma de pagamento (consumo e aportes separados);
+- evolução cronológica de receitas e consumo na mesma escala e gráfico divergente
+  de saldo de fechamento, com negativos à esquerda e positivos à direita de zero;
+- previsão salarial e de fixos em cartão separado apenas no ciclo atual.
+
+Os gráficos são Views nativas. Os centavos permanecem inteiros e a divisão
+fracionária serve apenas à escala visual ou à porcentagem exibida. As escalas
+temporais consideram todo o intervalo, não somente a página exibida. A série
+mostra até sete pontos por página; todas as datas e os valores permanecem
+consultáveis. Pontos desconhecidos não recebem barras de saldo; zero conhecido
+recebe o eixo central e valor monetário explícito. As categorias mostram as cinco
+primeiras inicialmente, com expansão para as demais.
+
+A tela solicita uma reconciliação ao receber foco e no botão de nova tentativa,
+e atualiza após notificações do coordenador. Alterações de filtro apenas consultam
+o repositório; respostas de pedidos anteriores não substituem a seleção atual.
+Se a reconciliação falhar, o relatório pode ser lido com aviso de desatualização.
+Erros de consulta permitem correção de filtro ou nova tentativa.
+
+### Validação manual no Android
+
+1. Abrir Relatórios pela Home e retornar pelo botão de voltar.
+2. Consultar ciclo atual, anteriores e retornar ao atual; confirmar que a previsão
+   aparece somente no atual.
+3. Selecionar período personalizado, testar datas inválidas/invertidas, um fim
+   futuro e os três agrupamentos. Sem ciclo configurado, usar dias ou meses.
+4. Conferir receitas, consumo, aportes, resgates e quitações com os registros do
+   período, sem duplicar compras de crédito e pagamentos de fatura.
+5. Conferir valores de caixa conhecidos, negativos, zero e ausência de saldo
+   inicial; navegar nas páginas da evolução e expandir categorias.
+6. Registrar ou editar um movimento em outra tela; voltar aos relatórios e
+   verificar que a leitura é atualizada sem duplicar automações.

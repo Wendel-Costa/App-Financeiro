@@ -128,7 +128,18 @@ export default function HomeScreen() {
           <Ionicons name="settings-outline" color={colors.accent} size={24} />
         </Pressable>
       </View>
-      <AppText variant="heading">Visão geral</AppText>
+      <View style={styles.header}>
+        <AppText variant="heading" style={styles.name}>
+          Visão geral
+        </AppText>
+        <CompactAction
+          title="Relatórios"
+          accessibilityLabel="Abrir relatórios"
+          accent
+          disabled={quick.busy}
+          onPress={() => router.push('/relatorios')}
+        />
+      </View>
       <QuickNotice
         notice={quick.notice}
         error={quick.error}
