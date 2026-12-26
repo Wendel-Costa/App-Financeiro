@@ -74,3 +74,7 @@ Thumbs.db
 financeiro_backup_*.txt
 financeiro_migrado*.txt
 relatorio_migracao*.txt
+
+# Outros arquivos de credenciais
+.npmrc
+*.pfx

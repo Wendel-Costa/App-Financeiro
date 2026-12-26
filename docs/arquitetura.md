@@ -5,7 +5,7 @@
 Este documento descreve a arquitetura adotada no Financeiro
 e estabelece diretrizes para o desenvolvimento dos módulos.
 
-O aplicativo será desenvolvido para gerenciamento financeiro
+O aplicativo foi desenvolvido para gerenciamento financeiro
 pessoal, com armazenamento local e funcionamento offline.
 
 A arquitetura deverá garantir integridade dos dados, precisão
@@ -25,7 +25,7 @@ Não serão criadas abstrações sem uma necessidade concreta.
 
 ### 3.1. Rotas e navegação
 
-O diretório src/app será introduzido com o Expo Router.
+O diretório src/app utiliza Expo Router.
 
 Suas responsabilidades serão:
 
@@ -42,7 +42,7 @@ complexas.
 O diretório src/core concentrará recursos fundamentais utilizados
 por diferentes funcionalidades.
 
-Módulos planejados:
+Módulos e responsabilidades:
 
 - database: conexão e migrações.
 - money: representação e operações monetárias.

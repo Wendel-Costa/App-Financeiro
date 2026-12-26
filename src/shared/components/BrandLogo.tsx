@@ -12,7 +12,7 @@ export function BrandLogo({ size = dimensions.logoSize }: BrandLogoProps) {
     <Image
       source={logo}
       accessibilityRole="image"
-      accessibilityLabel="Símbolo de cifrão do Financeiro"
+      accessibilityLabel="Logotipo do Financeiro: duas cédulas e um brilho"
       accessible
       resizeMode="contain"
       style={{

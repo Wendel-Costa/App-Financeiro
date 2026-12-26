@@ -2,7 +2,7 @@
   "expo": {
     "name": "Financeiro",
     "slug": "financeiro",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "scheme": "financeiro",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
@@ -14,9 +14,10 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
-        "backgroundColor": "#D8EBDD",
+        "backgroundColor": "#078A47",
         "monochromeImage": "./assets/android-icon-monochrome.png"
-      }
+      },
+      "versionCode": 1
     },
     "plugins": [
       "expo-router",

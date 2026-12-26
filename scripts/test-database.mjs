@@ -5122,3 +5122,30 @@ test('C40 verificações sem alterações não notificam; alteração de reserva
   assert.equal(reports.length, 3);
   unsubscribe();
 });
+
+test('C44 restaura backup completo 0.1.0 na 1.0.0 e mantém esquema, vínculos e sequências', async (t) => {
+  const source = await populatedBackupFixture(t);
+  await source.db.runAsync("UPDATE sqlite_sequence SET seq=75 WHERE name='investment_allocations'");
+  const legacy = await new BackupRepository(source.session).create('0.1.0');
+  assert.equal(legacy.schemaVersion, 18);
+  assert.equal(legacy.formatVersion, 1);
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const backup = new BackupRepository(session);
+  const before = await backup.create('1.0.0');
+  let safety;
+  const prepared = await prepareText(serializeBackup(legacy));
+  await new RestoreRepository(session).restore(prepared, '1.0.0', async (snapshot) => {
+    safety = snapshot;
+  });
+  assert.equal(safety.appVersion, '1.0.0');
+  assert.deepEqual(contents(safety), contents(before));
+  const after = await backup.create('1.0.0');
+  assert.equal(after.appVersion, '1.0.0');
+  assert.equal(after.schemaVersion, 18);
+  assert.deepEqual(contents(after), contents(legacy));
+  assert.equal(await new FirstAccessRepository(session).needsWelcome(), false);
+  assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
+  assert.equal(await count(db, 'schema_migrations'), 18);
+});

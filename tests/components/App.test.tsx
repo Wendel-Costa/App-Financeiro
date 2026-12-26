@@ -3103,6 +3103,37 @@ describe('Restauração de backup — C36', () => {
     alert.mockRestore();
   });
 
+  it('C44 volta das boas-vindas para as abas quando restaura um backup configurado', async () => {
+    const check = jest
+      .spyOn(FirstAccessRepository.prototype, 'needsWelcome')
+      .mockResolvedValue(true);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    jest
+      .spyOn(RestoreRepository.prototype, 'restore')
+      .mockImplementation(async (_source, _version, saveSafety) => {
+        await saveSafety(document);
+        check.mockResolvedValue(false);
+      });
+    jest.mocked(pickBackupFolder).mockResolvedValueOnce({} as Directory);
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(await screen.findByText('Bem-vindo ao Financeiro')).toBeOnTheScreen();
+    expect(screen.queryByTestId('tab-home')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Restaurar backup' }));
+    await waitFor(() => expect(screen).toHavePathname('/restaurar-backup'));
+    await choose();
+    await fireEvent.press(screen.getByRole('button', { name: 'Restaurar dados deste backup' }));
+    await act(async () =>
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((b) => b.text === 'Restaurar')
+        ?.onPress?.(),
+    );
+    expect(await screen.findByText('Visão geral')).toBeOnTheScreen();
+    expect(screen.getByTestId('tab-home')).toBeOnTheScreen();
+    expect(screen.queryByText('Bem-vindo ao Financeiro')).toBeNull();
+    alert.mockRestore();
+  });
+
   it('salva segurança antes de informar sucesso e volta à Home', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     const restore = jest
@@ -3131,12 +3162,51 @@ describe('Restauração de backup — C36', () => {
   });
 });
 
-describe('Primeiro acesso e configurações — C38', () => {
+describe('Primeiro acesso e configurações — C38/C44', () => {
+  const tabs = ['tab-home', 'tab-gastos', 'tab-gastos-fixos', 'tab-credito', 'tab-investimentos'];
+  const expectNoTabs = () => {
+    for (const tab of tabs) expect(screen.queryByTestId(tab)).toBeNull();
+  };
+  const expectTabs = () => {
+    for (const tab of tabs) expect(screen.getByTestId(tab)).toBeOnTheScreen();
+  };
+
+  it('C44 não monta a navegação enquanto verifica primeiro acesso', async () => {
+    let finish: ((value: boolean) => void) | undefined;
+    jest.spyOn(FirstAccessRepository.prototype, 'needsWelcome').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(await screen.findByLabelText('Verificando primeiro acesso')).toBeOnTheScreen();
+    expectNoTabs();
+    await act(async () => finish?.(true));
+    expect(await screen.findByText('Bem-vindo ao Financeiro')).toBeOnTheScreen();
+    expect(
+      screen.getByRole('image', { name: 'Logotipo do Financeiro: duas cédulas e um brilho' }),
+    ).toBeOnTheScreen();
+    expectNoTabs();
+    await fireEvent.press(screen.getByRole('button', { name: 'Explorar sem configurar' }));
+    expect(await screen.findByText('Visão geral')).toBeOnTheScreen();
+    expectTabs();
+  });
+
+  it('C44 oculta todas as abas mesmo durante uma entrada direta em Gastos', async () => {
+    jest.spyOn(FirstAccessRepository.prototype, 'needsWelcome').mockResolvedValue(true);
+    await renderRouter(routes, { initialUrl: '/gastos' });
+    expect(await screen.findByText('Bem-vindo ao Financeiro')).toBeOnTheScreen();
+    expectNoTabs();
+    expect(screen.queryByRole('button', { name: 'Novo gasto' })).toBeNull();
+  });
+
   it('inicia configuração manual sem criar valores financeiros', async () => {
     jest.spyOn(FirstAccessRepository.prototype, 'needsWelcome').mockResolvedValue(true);
     const complete = jest.spyOn(FirstAccessRepository.prototype, 'complete');
     await renderRouter(routes, { initialUrl: '/' });
     expect(await screen.findByText('Bem-vindo ao Financeiro')).toBeOnTheScreen();
+    expectNoTabs();
     expect(complete).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByRole('button', { name: 'Configurar manualmente' }));
     await waitFor(() => expect(screen).toHavePathname('/configuracoes'));
@@ -3155,10 +3225,12 @@ describe('Primeiro acesso e configurações — C38', () => {
     expect(
       await screen.findByText(/Não foi possível concluir o primeiro acesso/),
     ).toBeOnTheScreen();
+    expectNoTabs();
     await fireEvent.press(screen.getByRole('button', { name: 'Explorar sem configurar' }));
     expect(await screen.findByText('Visão geral')).toBeOnTheScreen();
     expect(complete).toHaveBeenCalledTimes(2);
     expect(screen.queryByText('Bem-vindo ao Financeiro')).toBeNull();
+    expectTabs();
   });
   it('abre a restauração no primeiro acesso sem marcar conclusão ao cancelar', async () => {
     jest.spyOn(FirstAccessRepository.prototype, 'needsWelcome').mockResolvedValue(true);
@@ -3168,6 +3240,7 @@ describe('Primeiro acesso e configurações — C38', () => {
     await waitFor(() => expect(screen).toHavePathname('/restaurar-backup'));
     await testRouter.back();
     expect(await screen.findByText('Bem-vindo ao Financeiro')).toBeOnTheScreen();
+    expectNoTabs();
     expect(complete).not.toHaveBeenCalled();
   });
   it('não mostra boas-vindas a usuários existentes e permite voltar ao dashboard', async () => {
@@ -3179,8 +3252,10 @@ describe('Primeiro acesso e configurações — C38', () => {
     expect(
       await screen.findByText('Não foi possível verificar o armazenamento.'),
     ).toBeOnTheScreen();
+    expectNoTabs();
     await fireEvent.press(screen.getByRole('button', { name: 'Tentar novamente' }));
     expect(await screen.findByText('Visão geral')).toBeOnTheScreen();
+    expectTabs();
   });
   it('confirma o descarte ao sair das configurações alteradas', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);

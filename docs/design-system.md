@@ -74,17 +74,21 @@ As interfaces deverão considerar:
 
 ## Logotipo e recursos gráficos
 
-O logotipo é composto por um símbolo de cifrão estilizado,
-utilizando o verde de destaque sobre fundo pastel.
+O logotipo escolhido no C44 é composto por duas cédulas sobrepostas
+e um brilho, em verde-claro, sobre um fundo verde em gradiente.
+A paleta das telas continua inalterada.
 
-Os recursos PNG são gerados pelo script:
+A marca original separada fica em `assets/brand-mark.png`. Os recursos
+PNG são versionados e podem ser regenerados com:
 
-    /usr/bin/python3 scripts/generate_assets.py
+    bash scripts/generate_assets.sh
 
-O script utiliza Python e Pillow exclusivamente como ferramentas
-auxiliares de desenvolvimento.
-
-O aplicativo Android não depende dessas ferramentas.
+O comando anterior (`python3 scripts/generate_assets.py`) continua
+funcionando como atalho. A geração usa ImageMagick (no Fedora,
+`sudo dnf install ImageMagick`) apenas como ferramenta de desenvolvimento.
+O aplicativo Android e o build EAS não dependem dessa ferramenta.
+As camadas adaptativas mantêm o símbolo na região central segura e
+o ícone monocromático usa as formas claras como máscara com transparência.
 
 Os recursos gerados incluem:
 
@@ -93,6 +97,7 @@ Os recursos gerados incluem:
 - Camadas do adaptive icon.
 - Ícone monocromático.
 - Imagem da splash screen.
+- Favicon.
 
 ## Splash screen
 

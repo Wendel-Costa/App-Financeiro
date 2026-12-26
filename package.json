@@ -1,6 +1,6 @@
 {
   "name": "financeiro",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
@@ -16,6 +16,7 @@
     "expo-splash-screen": "~58.0.16",
     "expo-sqlite": "~58.0.20",
     "expo-status-bar": "~58.0.6",
+    "expo-system-ui": "~58.0.7",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
@@ -48,10 +49,11 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run test:database",
+    "check": "npm run check:release && npm run format:check && npm run lint && npm run typecheck && npm test && npm run test:database",
     "lint": "eslint . --max-warnings 0",
     "test:database": "tsc -p tsconfig.database-tests.json && node --test scripts/test-database.mjs",
-    "prelint": "tsc -p tsconfig.database-tests.json"
+    "prelint": "tsc -p tsconfig.database-tests.json",
+    "check:release": "node scripts/check-release.mjs"
   },
   "private": true
 }

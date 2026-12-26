@@ -1,341 +1,159 @@
 # Financeiro
 
-Aplicativo Android de organização financeira pessoal, desenvolvido
-com React Native, TypeScript e Expo.
+Aplicativo Android de organização financeira pessoal, em português brasileiro,
+com valores em reais (BRL), armazenamento local SQLite e funcionamento offline
+no uso cotidiano. Desenvolvido por Wendel Costa.
 
-O projeto tem como objetivo substituir planilhas de controle
-financeiro por uma aplicação intuitiva, confiável, extensível
-e inteiramente offline durante o uso cotidiano.
+## Versão 1.0.0
 
-## Status do projeto
+Código da primeira versão de distribuição. A configuração EAS Build gera um APK
+release assinado para instalação direta; a compilação na conta Expo e a validação
+no aparelho ainda são necessárias antes de considerar o lançamento concluído.
 
-- Versão de desenvolvimento: 0.1.0.
-- Plataforma principal: Android.
-- Situação: em desenvolvimento.
-- Idioma: português brasileiro.
-- Moeda: Real brasileiro (BRL).
+- Android: `com.wendelcosta.financeiro`.
+- Nome e identidade visual: Financeiro.
+- Sem cadastro, sincronização remota ou conexão com bancos.
+- O APK não depende do Expo Go nem de um servidor de desenvolvimento.
 
-O projeto está sendo desenvolvido incrementalmente. Nem todas
-as funcionalidades descritas neste documento estão disponíveis.
+## Funcionalidades
 
-## Funcionalidades planejadas
-
-### Dashboard
-
-- Resumo do ciclo financeiro.
-- Controle de entradas e saídas.
-- Saldo real em dinheiro.
-- Disponibilidade orçamentária.
-- Crédito disponível.
-- Distribuição dos gastos por categoria.
-- Acompanhamento de investimentos e metas.
-
-### Gastos
-
-- Cadastro, edição e exclusão de gastos.
-- Categorias personalizáveis.
-- Gerenciamento de contas e bancos.
-- Pesquisa e filtros.
-- Modelos reutilizáveis de gastos rápidos.
-
-### Gastos fixos
-
-- Gerenciamento de compromissos recorrentes.
-- Geração de ocorrências mensais.
-- Reserva antecipada de valores.
-- Controle de pagamentos.
-
-### Crédito
-
-- Gerenciamento de múltiplos cartões.
-- Controle de limites.
-- Associação automática de compras às faturas.
-- Fechamento e vencimento configuráveis.
-- Registro manual e automático de pagamentos.
-
-### Investimentos e metas
-
-- Registro de aportes e resgates.
-- Controle do capital investido.
-- Gerenciamento de metas financeiras.
-- Alocação de investimentos às metas.
-- Acompanhamento do progresso.
-
-### Entradas e automações
-
-- Registro de salários e rendas extras.
-- Ciclos financeiros personalizados.
-- Transferência de saldo entre ciclos.
-- Registro automático de eventos financeiros.
-- Prevenção de duplicidades.
-
-### Relatórios e armazenamento
-
-- Relatórios financeiros por período.
-- Gráficos de acompanhamento.
-- Exportação e importação de backups TXT.
-- Cadastro manual dos registros no primeiro acesso.
-- Armazenamento local.
-
-## Tecnologias
-
-### Atualmente utilizadas
-
-| Tecnologia | Finalidade |
+| Área | Funcionalidades |
 | --- | --- |
-| React Native | Desenvolvimento mobile |
-| TypeScript | Tipagem estática |
-| Expo | Desenvolvimento e distribuição |
-| npm | Gerenciamento de dependências |
-| Jest | Testes automatizados |
-| React Native Testing Library | Testes de componentes |
-| ESLint | Análise estática |
-| Prettier | Padronização de código |
-| Git | Controle de versão |
-
-### Planejadas
-
-| Tecnologia | Finalidade |
-| --- | --- |
-| Expo Router | Navegação |
-| Expo SQLite | Persistência local |
-| React Hook Form | Formulários |
-| Zod | Validação de dados |
-| React Native SVG | Elementos gráficos |
-| Expo FileSystem | Manipulação de arquivos |
-| Expo DocumentPicker | Importação |
-| Expo Sharing | Exportação |
-| GitHub Actions | Integração contínua |
-| EAS Build | Geração de APK |
-
-As dependências serão adicionadas conforme a necessidade de cada
-funcionalidade, respeitando a compatibilidade com o Expo SDK.
-
-## Arquitetura
-
-O projeto utiliza uma arquitetura modular orientada a funcionalidades,
-com separação de responsabilidades inspirada em Clean Architecture.
-
-Os princípios centrais são:
-
-- Separação entre interface, regras de negócio e persistência.
-- Baixo acoplamento e alta coesão.
-- Reutilização de componentes.
-- Tipagem estática rigorosa.
-- Testabilidade.
-- Integridade dos dados financeiros.
-- Simplicidade e facilidade de manutenção.
-
-A documentação arquitetural está disponível em
-[docs/arquitetura.md](docs/arquitetura.md).
-
-## Estrutura atual
-
-    financeiro/
-    ├── assets/
-    ├── docs/
-    ├── src/
-    │   ├── features/
-    │   │   └── startup/
-    │   │       └── presentation/
-    │   └── shared/
-    │       └── constants/
-    ├── tests/
-    │   └── components/
-    ├── App.tsx
-    ├── app.json
-    ├── index.ts
-    ├── eslint.config.js
-    ├── jest.config.cjs
-    ├── package.json
-    ├── package-lock.json
-    └── tsconfig.json
-
-A estrutura será expandida progressivamente durante o desenvolvimento.
-
-## Pré-requisitos
-
-- Node.js 22.23.1 ou versão compatível com o Expo SDK utilizado.
-- npm.
-- Git.
-- Dispositivo Android físico.
-- Expo Go compatível com o SDK utilizado.
-
-O ambiente de desenvolvimento principal é o Fedora Linux.
-
-Não é necessário instalar Android Studio ou utilizar um
-emulador Android para as etapas atuais de desenvolvimento.
-
-## Instalação
-
-Clone o repositório:
-
-    git clone git@github.com:Wendel-Costa/App-Financeiro.git
-
-Acesse o diretório:
-
-    cd App-Financeiro
-
-Instale as dependências:
-
-    npm ci
-
-Caso utilize NVM, a versão do Node.js pode ser selecionada
-a partir do arquivo .nvmrc:
-
-    nvm install
-    nvm use
-
-## Execução
-
-Inicie o servidor de desenvolvimento:
-
-    npx expo start --go
-
-Abra o Expo Go no dispositivo Android e escaneie o QR Code
-apresentado no terminal.
-
-O computador e o dispositivo deverão possuir conectividade
-adequada pela rede local.
-
-Caso a conexão local não funcione, utilize o modo túnel:
-
-    npx expo start --go --tunnel
-
-O modo túnel exige conectividade com a internet e é utilizado
-somente durante o desenvolvimento.
-
-## Qualidade de código
-
-Verificação de formatação:
-
-    npm run format:check
-
-Formatação automática:
-
-    npm run format
-
-Análise estática:
-
-    npm run lint
-
-Correção automática de problemas de lint:
-
-    npm run lint:fix
-
-Verificação TypeScript:
-
-    npm run typecheck
-
-Verificação geral:
-
-    npm run check
-
-## Testes
-
-Executar todos os testes automatizados:
-
-    npm test
-
-Executar testes em modo de observação:
-
-    npm run test:watch
-
-Gerar relatório de cobertura:
-
-    npm run test:coverage
-
-O relatório HTML é gerado no diretório coverage/lcov-report/.
-
-Os testes serão expandidos progressivamente para contemplar
-as regras financeiras, a persistência e os fluxos integrados.
-
-## Integração contínua (C41)
-
-O fluxo `.github/workflows/ci.yml` executa as verificações em cada push para
-`main`, pull request destinado a `main` e execução manual em **Actions**.
-Usa a versão Node de `.nvmrc`, instalação reproduzível por `npm ci`,
-cache do npm e os mesmos comandos de qualidade do desenvolvimento local.
-
-O fluxo executa formatação (somente conferência), lint, TypeScript, testes Jest
-e SQLite, cobertura e diagnósticos Expo. Uma falha interrompe a execução.
-Nenhum segredo, banco pessoal ou credencial de assinatura é necessário.
-O relatório verde não substitui a validação no Android físico nem gera APK.
-
-Consulte [o guia de desenvolvimento](docs/desenvolvimento.md#11-integração-contínua--c41).
-
-## Compatibilidade das dependências
-
-Verificar as dependências do Expo:
-
-    npx expo install --check
-
-Executar diagnóstico do projeto:
-
-    npx expo-doctor@latest
-
-Auditar dependências:
-
-    npm audit
-    npm audit --omit=dev
-
-Atualizações de dependências deverão respeitar a compatibilidade
-com o Expo SDK. Não devem ser aplicadas correções automáticas
-que introduzam alterações incompatíveis.
-
-## Privacidade
-
-O aplicativo foi planejado para funcionar sem cadastro,
-autenticação, integração bancária ou servidor remoto.
-
-Os dados financeiros serão armazenados localmente no dispositivo.
-
-Planilhas pessoais, bancos de dados, backups e credenciais
-não deverão ser incluídos no repositório Git.
-
-O armazenamento financeiro utiliza SQLite local. A exportação e a restauração validada de backup TXT estão disponíveis nas configurações. Antes de substituir os dados, a restauração exige confirmação e uma cópia de segurança verificada.
-
-## Distribuição
-
-A versão final será distribuída como um APK Android,
-gerado por meio do EAS Build.
-
-O APK deverá funcionar independentemente do Expo Go,
-do computador e de servidores de desenvolvimento.
-
-O processo de compilação e distribuição será documentado
-nas etapas correspondentes.
+| Home | Resumo do ciclo vigente, dinheiro disponível, salário, gastos fixos, total gasto, investido, crédito livre e favoritos. |
+| Gastos | Criação, edição, cancelamento, categorias, contas, filtros e modelos rápidos. |
+| Gastos Fixos | Recorrências, ocorrências por ciclo, reservas, pagamentos, correções, estornos e automações individuais. |
+| Crédito | Cartões, limites, faturas, compras e registro local de pagamentos manuais ou automáticos. |
+| Investir | Aportes, resgates, metas e alocação de investimentos. |
+| Entradas | Salário automático, entradas adicionais e abertura do controle. |
+| Relatórios | Ciclos e períodos personalizados, gráficos de barras, pizza, colunas e evolução do disponível. |
+| Configurações | Ciclo, salário, automações, categorias, contas, exportação e restauração TXT. |
+
+O primeiro acesso oferece configuração manual, exploração livre ou restauração
+de backup, sem exibir a navegação inferior. As cinco abas só aparecem após
+concluir a escolha ou recuperar um banco já configurado.
+
+## Instalação e distribuição
+
+Para instalar no Android sem Expo Go, consulte o **[guia de distribuição 1.0.0](docs/distribuicao.md)**.
+O EAS Build compila o APK na nuvem usando o perfil `production`.
+O identificador Android, a chave de assinatura e a sequência de versionCode
+devem ser mantidos nas atualizações.
+
+**Importante:** dados registrados no Expo Go não são automaticamente
+transferidos ao APK independente. Antes de migrar, exporte o backup TXT,
+guarde-o fora do aplicativo e restaure-o no APK. Não desinstale nem limpe
+o Expo Go antes de conferir a restauração.
+
+## Desenvolvimento
+
+Pré-requisitos: Node.js 22.23.1 (conforme `.nvmrc`), npm, Git e Android físico.
+Não é necessário Android Studio nem emulador para o fluxo de desenvolvimento
+com Expo Go e build na nuvem.
+
+Clone o repositório e instale as dependências:
+
+```bash
+git clone git@github.com:Wendel-Costa/App-Financeiro.git
+cd App-Financeiro
+npm ci
+```
+
+Com NVM, use `nvm install` e `nvm use` antes de instalar dependências.
+
+Para executar no celular:
+
+```bash
+npx expo start --go --tunnel --clear
+```
+
+O túnel e a internet são necessários apenas para esse fluxo de desenvolvimento
+e para gerar/baixar o APK; a gestão financeira funciona localmente.
+
+### Qualidade
+
+```bash
+npm run check
+npm run test:coverage
+npx expo install --check
+npx expo-doctor@latest
+```
+
+`npm run check` verifica a configuração de lançamento, formatação, ESLint,
+TypeScript, Jest e testes de integração SQLite. A cobertura Jest é medida
+separadamente dos testes de integração. O relatório HTML fica em
+`coverage/lcov-report/`. O workflow GitHub Actions roda a sequência após
+push em main, pull request para main ou acionamento manual.
+
+Para corrigir formatação: `npm run format`. Para desenvolvimento: `npm run test:watch`.
+Use `npm audit` para investigar dependências sem aceitar correções incompatíveis
+automaticamente. O lockfile deve permanecer versionado.
+
+## Tecnologias e estrutura
+
+React Native, Expo SDK 58, Expo Router, Expo SQLite, TypeScript estrito,
+React Native SVG, Expo FileSystem, Expo Sharing, Expo System UI, calendário nativo Android,
+Jest, React Native Testing Library, ESLint, Prettier e GitHub Actions.
+
+```text
+financeiro/
+├── .github/workflows/ci.yml
+├── assets/
+├── docs/
+├── scripts/
+├── src/
+│   ├── app/           # rotas e navegadores
+│   ├── core/          # dinheiro, datas e SQLite
+│   ├── features/      # domínio, infraestrutura e apresentação
+│   ├── shared/        # componentes, utilitários e constantes
+│   └── theme/         # identidade visual
+├── tests/
+│   ├── components/
+│   └── unit/
+├── app.json
+├── eas.json
+├── package.json
+└── package-lock.json
+```
+
+O banco local continua na versão de esquema 18. O formato de backup TXT v1
+permanece compatível com backups da versão 0.1.0 que usem esse esquema.
+Dinheiro é armazenado em centavos inteiros, datas em formato civil local,
+e os cálculos são realizados pelos módulos de domínio e repositórios.
 
 ## Documentação
 
-- [Arquitetura](docs/arquitetura.md).
-- [Acompanhamento do desenvolvimento](docs/desenvolvimento.md).
-- [Dashboard da Home](docs/dashboard.md).
-- [Relatórios e gráficos](docs/relatorios.md).
-- [Backup financeiro](docs/backup.md).
+- [Distribuição, assinatura e atualizações](docs/distribuicao.md)
+- [Auditoria de requisitos e validação de lançamento](docs/auditoria-final.md)
+- [Histórico da versão](CHANGELOG.md)
+- [Arquitetura](docs/arquitetura.md)
+- [Desenvolvimento e integração contínua](docs/desenvolvimento.md)
+- [Navegação](docs/navegacao.md)
+- [Dashboard](docs/dashboard.md)
+- [Relatórios](docs/relatorios.md)
+- [Backup e restauração](docs/backup.md)
+- [Automações](docs/automacoes-financeiras.md)
+- [Configurações](docs/configuracoes-financeiras.md)
+- [Motor financeiro](docs/motor-financeiro.md)
 
-Outros documentos serão adicionados conforme a implementação
-dos respectivos módulos.
+Cada módulo tem documentação adicional em `docs/`.
 
-## Primeiro acesso
+## Privacidade e limitações
 
-Em uma instalação sem dados, a Home oferece configuração manual, exploração sem configurar ou restauração de backup TXT. O aplicativo não preenche saldos ou lançamentos por conta própria. Nas configurações, acesse **Entradas de dinheiro** e **Restaurar backup TXT** diretamente.
-
-## Uso no Android (C40)
-
-A engrenagem à esquerda abre as configurações. O gráfico à direita abre os relatórios. A aba **Investir** reúne carteira, movimentações e metas. Consulte [os critérios do resumo](docs/dashboard.md) e [as automações](docs/configuracoes-financeiras.md).
-
-O calendário do Android usa `@react-native-community/datetimepicker` 9.2.1, incluído no arquivo de dependências travadas. Execute `npm ci` ao aplicar a atualização. Dias recorrentes continuam numéricos de 1 a 31. Os novos gráficos usam `react-native-svg` 15.16.0 (compatível com o SDK instalado). A geração salarial é automática, e o total gasto inclui também os fixos pendentes.
-
-## Limitações atuais
-
-- O aplicativo ainda está em desenvolvimento.
-- A Home consolidada e as cinco abas estão implementadas.
-- Os relatórios por ciclo e período personalizado, com gráficos, estão implementados. A exportação e a restauração atômica de backup TXT estão implementadas; a migração da planilha foi dispensada pelo usuário (C37 não executado).
-- O APK de distribuição ainda não foi gerado.
+- O SQLite e as preferências ficam no armazenamento privado do app.
+  O backup automático do Android foi desabilitado para esse aplicativo.
+- Backups TXT contêm registros pessoais legíveis e não são criptografados
+  pelo aplicativo. Guarde-os em local seguro; não os envie ao GitHub ou EAS.
+- A restauração substitui os dados em uma transação e exige backup de segurança.
+- Automações são reconciliadas ao abrir/retornar ao aplicativo e em primeiro
+  plano. Não há execução permanente com o aplicativo fechado.
+- Os pagamentos e salários são registros contábeis locais; o app não realiza
+  transferências, não confirma transações bancárias e não calcula rentabilidade.
+- A conversão da planilha original (C37) foi dispensada pelo usuário.
+- O build EAS necessita de uma conta Expo e da internet, mas o uso cotidiano não.
+  A cobertura automatizada ainda não atingiu a meta documentada de 85%.
+- O teste no Expo Go, o bundle JavaScript e a CI não substituem a validação
+  da instalação e da atualização de um APK assinado no Android físico.
 
 ## Autoria
 
-Desenvolvido por Wendel Costa.
-
-Financeiro © 2026.
+Financeiro © 2026 — Wendel Costa.

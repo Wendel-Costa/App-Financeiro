@@ -263,3 +263,11 @@ na aba **Actions** do repositório. Se falhar, abra o job e a etapa indicada,
 corrija a causa e faça nova validação. O GitHub poderá exigir que Actions
 esteja habilitado nas configurações do repositório. Não se considera o
 workflow aprovado sem observar uma execução real no GitHub.
+
+## 12. Versão 1.0.0
+
+C42–C44 foram agrupados a pedido do usuário. A checagem local de lançamento
+(`npm run check:release`) integra o comando `npm run check` e, por isso,
+o workflow C41. Consulte [o guia de distribuição](distribuicao.md) e a
+[auditoria final](auditoria-final.md). A versão do código não implica que
+o build assinado já foi concluído.

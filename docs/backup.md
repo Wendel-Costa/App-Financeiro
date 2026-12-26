@@ -150,3 +150,11 @@ Nunca inclua um backup real no Git, nos testes, nos logs ou em um pacote de cód
 9. Selecione o backup válido, confirme, escolha a pasta de segurança e aguarde
    a confirmação. Confira o arquivo de segurança e as telas da Home, gastos,
    crédito, fixos e investimentos, considerando a reconciliação normal.
+
+## Compatibilidade com a versão 1.0.0
+
+O formato lógico 1 e o esquema SQLite 18 permanecem inalterados na versão
+1.0.0. O campo appVersion identifica a origem, não altera o formato nem
+impede a restauração de um backup 0.1.0 compatível. Use os passos de
+[distribuição](distribuicao.md) para transferir os dados do Expo Go para o
+APK independente. A restauração não mescla bases.

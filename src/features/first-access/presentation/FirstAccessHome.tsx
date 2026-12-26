@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
 import {
@@ -10,12 +10,12 @@ import {
   ScreenContainer,
 } from '../../../shared/components';
 import { colors, spacing } from '../../../theme';
-import HomeScreen from '../../dashboard/presentation/HomeScreen';
 import { FirstAccessRepository } from '../infrastructure/first-access-repository';
 
 type Status = 'loading' | 'welcome' | 'ready' | 'error';
 
-export default function FirstAccessHome() {
+/** Mount navigation only after the saved first-access decision is known. */
+export default function FirstAccessGate({ children }: { children: ReactNode }) {
   const router = useRouter();
   const session = useDatabase();
   const repository = useMemo(() => new FirstAccessRepository(session), [session]);
@@ -69,9 +69,9 @@ export default function FirstAccessHome() {
     }
   }
 
-  if (status === 'ready') return <HomeScreen />;
+  if (status === 'ready') return <>{children}</>;
   return (
-    <ScreenContainer>
+    <ScreenContainer includeBottomInset>
       {status === 'loading' ? (
         <AppCard style={styles.card}>
           <ActivityIndicator

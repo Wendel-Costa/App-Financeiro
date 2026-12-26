@@ -1,1 +1,1 @@
-export { default } from '../../features/first-access/presentation/FirstAccessHome';
+export { default } from '../../features/dashboard/presentation/HomeScreen';

@@ -98,7 +98,18 @@ Android físico.
 
 A estrutura principal de navegação está implementada.
 
-As telas financeiras apresentam estados provisórios
-até a implementação dos módulos correspondentes.
+As cinco abas e as páginas internas dos módulos financeiros estão implementadas.
 
 Não são utilizadas transações financeiras fictícias.
+## 10. Primeiro acesso — versão 1.0.0
+
+O layout das cinco abas monta o navegador somente depois de verificar o
+estado persistido pelo FirstAccessRepository. Durante a verificação, falha
+ou boas-vindas, a interface não possui barra inferior nem ações de troca de
+aba. A tela utiliza as áreas seguras superior e inferior.
+
+A conclusão explícita habilita a navegação; configurar manualmente abre
+Configurações no Stack após salvar a decisão. Restaurar backup continua
+acessível pelo Stack e retorna às boas-vindas caso cancelado; uma
+restauração bem-sucedida reavalia o estado real do banco. Usuários com
+dados ou decisão já registrada seguem diretamente às abas.
