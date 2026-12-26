@@ -137,3 +137,33 @@ densidades Android. O XML do ícone contém as referências às três camadas
 e a exportação do bundle Android release foi concluída. A aparência
 no aparelho e no launcher temático continua pendente de validação
 com o APK assinado; o Expo Go não substitui essa etapa.
+
+### Otimização de distribuição (C45)
+
+A partir do relato de APK universal de aproximadamente 108 MB, a configuração
+EAS passou a gerar APKs release de arquitetura única (ARM64 por padrão e
+ARM32 como alternativa). Isso não altera as funcionalidades, dependências,
+a estrutura do SQLite, a versão visível nem o identificador e a assinatura
+existentes. A redução efetiva depende de compilar, baixar e conferir o
+novo arquivo; o APK real e o ABI do aparelho não foram fornecidos para
+inspeção. O script `scripts/check-apk.sh` permite verificar a ABI incluída no
+artefato gerado, e o guia de distribuição contém os passos de aceite.
+
+Validação local do C45: Node 22.23.1, checagens de configuração e formatação,
+ESLint, TypeScript, 374 testes Jest (37 suítes) e 165 testes SQLite aprovados.
+O resolvedor oficial `@expo/eas-json` 28.5.0 aceitou ambos os perfis e
+confirmou a herança das opções de assinatura e versionamento no ARM32.
+O Expo Prebuild Android concluiu em cópia isolada, preservando o package
+e a versão. O React Native 0.88.2 instalado utiliza a propriedade Gradle
+`reactNativeArchitectures` para aplicar os filtros NDK; no EAS a propriedade
+é passada na linha de comando, sem alterar o desenvolvimento normal.
+O verificador de APK passou em oito casos sintéticos (ABI esperada,
+ABI diferente, pacote universal, ausência de bibliotecas, arquivo sem
+manifesto, arquivo ausente e ABI inválida). Esses testes não representam
+uma compilação Gradle ou a instalação do APK otimizado.
+
+Cobertura Jest: 64,54% de linhas (inalterada). Expo Doctor: 20/20
+verificações aprovadas. A checagem de dependências Expo online encontrou
+timeout no proxy; a execução offline informou dependências atualizadas
+(com a ressalva do próprio CLI sobre validação offline). O package.json
+e seu lockfile são idênticos aos do C44.

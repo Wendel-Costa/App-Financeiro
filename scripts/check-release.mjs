@@ -33,7 +33,18 @@ assert.equal(production.credentialsSource, 'remote');
 assert.equal(production.autoIncrement, true);
 assert.equal(production.android.buildType, 'apk');
 assert.equal(production.node, read('.nvmrc').trim());
-assert.ok(!production.android.gradleCommand, 'O perfil deve usar a compilação release de APK.');
+assert.equal(
+  production.android.gradleCommand,
+  ':app:assembleRelease -PreactNativeArchitectures=arm64-v8a',
+  'O APK de produção deve incluir somente ARM64.',
+);
+assert.deepEqual(eas.build['production-arm32'], {
+  extends: 'production',
+  android: {
+    buildType: 'apk',
+    gradleCommand: ':app:assembleRelease -PreactNativeArchitectures=armeabi-v7a',
+  },
+});
 assert.ok(!production.env?.EXPO_TOKEN, 'Nunca versione tokens.');
 
 const checkPng = (path, width, height, colorType) => {
@@ -90,3 +101,4 @@ for (const rule of [
 console.log(`Configuração de lançamento ${app.version} validada (${app.android.package}).`);
 console.log('APK release, versão remota, assinatura gerenciada e exclusões de dados conferidas.');
 console.log('Dimensões, canais e configuração dos recursos gráficos conferidos.');
+console.log('Perfis APK de arquitetura única (ARM64 e ARM32) conferidos.');

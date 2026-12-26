@@ -11,8 +11,8 @@
 | Versão visível | 1.0.0 |
 | versionCode local inicial | 1 |
 | Versionamento do build | Remoto, com incremento automático |
-| Perfil EAS | production |
-| Distribuição | Interna, APK release |
+| Perfil EAS | production (ARM64), production-arm32 (ARM32) |
+| Distribuição | Interna, APK release de arquitetura única |
 | Assinatura | Keystore gerenciado pelo EAS |
 
 O `eas.json` define APK de produção para instalação direta, sem development
@@ -54,9 +54,41 @@ mesmo commit de lançamento. O GitHub Actions pode verificar a versão após o p
 
 ## 3. Compilar na nuvem
 
+Desde o C45, o perfil padrão inclui somente as bibliotecas nativas ARM64.
+O perfil anterior não restringia as arquiteturas; a configuração padrão do React
+Native inclui `arm64-v8a`, `armeabi-v7a`, `x86` e `x86_64`. Para uso pessoal
+não é necessário incluir ABIs incompatíveis com o aparelho.
+
+Antes do build, se houver dúvida, conecte o dispositivo com depuração USB
+habilitada e confira os ABIs suportados pelo Android instalado:
+
+```bash
+adb shell getprop ro.product.cpu.abilist
+```
+
+Use `production` se a lista incluir `arm64-v8a`:
+
 ```bash
 npx eas-cli@latest build --platform android --profile production
 ```
+
+Se a lista incluir apenas ARM de 32 bits (`armeabi-v7a`), utilize:
+
+```bash
+npx eas-cli@latest build --platform android --profile production-arm32
+```
+
+Aparelhos exclusivamente x86/x86_64 não são compatíveis com esses dois
+APKs. A configuração de desenvolvimento via Expo Go permanece a mesma.
+Os perfis usam a tarefa Gradle `:app:assembleRelease` com a propriedade
+`reactNativeArchitectures` configurada para um único ABI, incluindo apenas
+as bibliotecas daquele destino. O perfil de 32 bits herda a mesma política
+de assinatura, distribuição, Node e versionamento do perfil padrão.
+Nenhuma dependência foi removida e a versão visível continua 1.0.0.
+
+A redução elimina bibliotecas de arquiteturas não utilizadas, mas o tamanho
+não é dividido exatamente por quatro: código JS, recursos e outros arquivos
+continuam no APK. Meça o tamanho real depois da compilação.
 
 Na primeira compilação de um aplicativo que nunca teve APK assinado, aceite
 **Generate new keystore** quando o EAS perguntar. Se já existe APK assinado
@@ -81,6 +113,26 @@ se desejar restringir downloads à conta autorizada).
 O build pode depender de fila ou cota da conta Expo. Não é necessário criar
 conta de desenvolvedor Google Play para instalação direta. A configuração
 não publica o aplicativo em lojas.
+
+### Conferir o arquivo baixado
+
+Na raiz do repositório, informe o caminho do APK já baixado:
+
+```bash
+bash scripts/check-apk.sh "/caminho/Financeiro.apk"
+```
+
+A saída deve listar apenas `arm64-v8a` e o tamanho do arquivo. Para o perfil
+alternativo, informe o ABI esperado como segundo argumento:
+
+```bash
+bash scripts/check-apk.sh "/caminho/Financeiro.apk" armeabi-v7a
+```
+
+O script verifica o conteúdo ZIP e as bibliotecas `.so` em `lib/<ABI>/`,
+não a assinatura nem a execução no dispositivo. Se aparecer mais de um ABI,
+não considere a otimização confirmada; confira o perfil e os logs do build.
+Não descompacte, modifique ou reassine o APK para reduzir seu tamanho.
 
 ## 4. Restaurar dados e conferir
 
@@ -124,6 +176,7 @@ Não redefina nem exclua uma chave já utilizada.
 ## Referências oficiais
 
 - https://docs.expo.dev/build-reference/apk/
+- https://reactnative.dev/docs/build-speed
 - https://docs.expo.dev/build/internal-distribution/
 - https://docs.expo.dev/eas/json/
 - https://docs.expo.dev/tutorial/eas/manage-app-versions/

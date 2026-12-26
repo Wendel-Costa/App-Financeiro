@@ -6,9 +6,7 @@
     "scheme": "financeiro",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "platforms": [
-      "android"
-    ],
+    "platforms": ["android"],
     "icon": "./assets/icon.png",
     "android": {
       "package": "com.wendelcosta.financeiro",

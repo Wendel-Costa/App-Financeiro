@@ -35,9 +35,14 @@ concluir a escolha ou recuperar um banco já configurado.
 ## Instalação e distribuição
 
 Para instalar no Android sem Expo Go, consulte o **[guia de distribuição 1.0.0](docs/distribuicao.md)**.
-O EAS Build compila o APK na nuvem usando o perfil `production`.
+O EAS Build compila o APK na nuvem usando o perfil `production` (ARM64,
+`arm64-v8a`). O perfil alternativo `production-arm32` gera um APK apenas
+para ARM de 32 bits (`armeabi-v7a`). Confira o ABI do aparelho antes de
+compilar. Nenhum dos dois empacota as bibliotecas x86 dos emuladores.
 O identificador Android, a chave de assinatura e a sequência de versionCode
-devem ser mantidos nas atualizações.
+devem ser mantidos nas atualizações. Para conferir as arquiteturas realmente
+incluídas no arquivo baixado, execute `bash scripts/check-apk.sh caminho.apk`
+(ARM64 por padrão).
 
 **Importante:** dados registrados no Expo Go não são automaticamente
 transferidos ao APK independente. Antes de migrar, exporte o backup TXT,

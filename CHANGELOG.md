@@ -1,5 +1,14 @@
 # Histórico de mudanças
 
+## 1.0.0 — otimização do APK (C45)
+
+- Perfil de distribuição `production` compila somente ARM64 (`arm64-v8a`);
+  perfil `production-arm32` para dispositivos ARM de 32 bits.
+- Mantidos o mesmo package, assinatura EAS, versionCode remoto incremental,
+  dependências, banco de dados, backup e identidade visual do C44.
+- Checagem da configuração de release e script para verificar as bibliotecas
+  nativas do APK após a compilação. O tamanho final depende do novo build.
+
 ## 1.0.0 — primeira versão de distribuição (C42–C44)
 
 Código e configuração de lançamento preparados. O APK e a instalação real
