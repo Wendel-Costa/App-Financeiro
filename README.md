@@ -74,7 +74,7 @@ as funcionalidades descritas neste documento estão disponíveis.
 - Relatórios financeiros por período.
 - Gráficos de acompanhamento.
 - Exportação e importação de backups TXT.
-- Migração de registros de planilhas.
+- Cadastro manual dos registros no primeiro acesso.
 - Armazenamento local.
 
 ## Tecnologias
@@ -303,11 +303,15 @@ nas etapas correspondentes.
 Outros documentos serão adicionados conforme a implementação
 dos respectivos módulos.
 
+## Primeiro acesso
+
+Em uma instalação sem dados, a Home oferece configuração manual, exploração sem configurar ou restauração de backup TXT. O aplicativo não preenche saldos ou lançamentos por conta própria. Nas configurações, acesse **Saldo inicial e entradas** e **Restaurar backup TXT** diretamente.
+
 ## Limitações atuais
 
 - O aplicativo ainda está em desenvolvimento.
 - A Home consolidada e as cinco abas estão implementadas.
-- Os relatórios por ciclo e período personalizado, com gráficos, estão implementados. A exportação e a restauração atômica de backup TXT estão implementadas; a conversão da planilha original será desenvolvida no C37.
+- Os relatórios por ciclo e período personalizado, com gráficos, estão implementados. A exportação e a restauração atômica de backup TXT estão implementadas; a migração da planilha foi dispensada pelo usuário (C37 não executado).
 - O APK de distribuição ainda não foi gerado.
 
 ## Autoria

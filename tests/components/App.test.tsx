@@ -1,3 +1,4 @@
+import { FirstAccessRepository } from '../../src/features/first-access/infrastructure/first-access-repository';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { renderRouter, screen, testRouter } from 'expo-router/testing-library';
 import type { ReactNode } from 'react';
@@ -124,6 +125,14 @@ jest.mock('../../src/features/reports/infrastructure/financial-report-repository
 
 // Navigation is tested independently from the native SQLite bridge.
 // Actual SQL is tested separately by scripts/test-database.mjs.
+jest.mock('../../src/features/first-access/infrastructure/first-access-repository', () => ({
+  FirstAccessRepository: class {
+    async needsWelcome() {
+      return false;
+    }
+    async complete() {}
+  },
+}));
 jest.mock('../../src/core/database/DatabaseProvider', () => ({
   DatabaseProvider: ({ children }: { children: ReactNode }) => children,
   useDatabase: () => null,
@@ -3028,5 +3037,102 @@ describe('Restauração de backup — C36', () => {
     expect(restore).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen).toHavePathname('/'));
     alert.mockRestore();
+  });
+});
+
+describe('Primeiro acesso e configurações — C38', () => {
+  it('inicia configuração manual sem criar valores financeiros', async () => {
+    jest.spyOn(FirstAccessRepository.prototype, 'needsWelcome').mockResolvedValue(true);
+    const complete = jest.spyOn(FirstAccessRepository.prototype, 'complete');
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(await screen.findByText('Bem-vindo ao Financeiro')).toBeOnTheScreen();
+    expect(complete).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Configurar manualmente' }));
+    await waitFor(() => expect(screen).toHavePathname('/configuracoes'));
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findByRole('button', { name: 'Saldo inicial e entradas' }),
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Saldo inicial e entradas' }));
+    await waitFor(() => expect(screen).toHavePathname('/entradas'));
+  });
+  it('permite explorar após a confirmação e recupera falha de gravação', async () => {
+    jest.spyOn(FirstAccessRepository.prototype, 'needsWelcome').mockResolvedValue(true);
+    const complete = jest
+      .spyOn(FirstAccessRepository.prototype, 'complete')
+      .mockRejectedValueOnce(new Error('falha'));
+    await renderRouter(routes, { initialUrl: '/' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Explorar sem configurar' }));
+    expect(
+      await screen.findByText(/Não foi possível concluir o primeiro acesso/),
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Explorar sem configurar' }));
+    expect(await screen.findByText('Visão geral')).toBeOnTheScreen();
+    expect(complete).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Bem-vindo ao Financeiro')).toBeNull();
+  });
+  it('abre a restauração no primeiro acesso sem marcar conclusão ao cancelar', async () => {
+    jest.spyOn(FirstAccessRepository.prototype, 'needsWelcome').mockResolvedValue(true);
+    const complete = jest.spyOn(FirstAccessRepository.prototype, 'complete');
+    await renderRouter(routes, { initialUrl: '/' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Restaurar backup' }));
+    await waitFor(() => expect(screen).toHavePathname('/restaurar-backup'));
+    await testRouter.back();
+    expect(await screen.findByText('Bem-vindo ao Financeiro')).toBeOnTheScreen();
+    expect(complete).not.toHaveBeenCalled();
+  });
+  it('não mostra boas-vindas a usuários existentes e permite voltar ao dashboard', async () => {
+    jest
+      .spyOn(FirstAccessRepository.prototype, 'needsWelcome')
+      .mockRejectedValueOnce(new Error('falha'))
+      .mockResolvedValueOnce(false);
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(
+      await screen.findByText('Não foi possível verificar o armazenamento.'),
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Tentar novamente' }));
+    expect(await screen.findByText('Visão geral')).toBeOnTheScreen();
+  });
+  it('confirma o descarte ao sair das configurações alteradas', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await renderRouter(routes, { initialUrl: '/' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Abrir configurações' }));
+    await fireEvent.changeText(await screen.findByLabelText('Dia de início do ciclo'), '10');
+    await testRouter.back();
+    await waitFor(() =>
+      expect(alert).toHaveBeenCalledWith(
+        'Alterações não salvas',
+        expect.any(String),
+        expect.any(Array),
+        expect.any(Object),
+      ),
+    );
+    await act(async () =>
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((button) => button.text === 'Continuar')
+        ?.onPress?.(),
+    );
+    expect(screen.getByDisplayValue('10')).toBeOnTheScreen();
+    await testRouter.back();
+    await act(async () =>
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((button) => button.text === 'Sair')
+        ?.onPress?.(),
+    );
+    await waitFor(() => expect(screen).toHavePathname('/'));
+    alert.mockRestore();
+  });
+  it('impede restaurar com edição pendente, descarta e abre a restauração diretamente', async () => {
+    await renderRouter(routes, { initialUrl: '/configuracoes' });
+    const field = await screen.findByLabelText('Dia de início do ciclo');
+    await fireEvent.changeText(field, '10');
+    expect(screen.getByRole('button', { name: 'Restaurar backup' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Exportar backup' })).toBeDisabled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Descartar alterações' }));
+    expect(screen.queryByRole('button', { name: 'Salvar ciclo' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Restaurar backup' }));
+    await waitFor(() => expect(screen).toHavePathname('/restaurar-backup'));
   });
 });

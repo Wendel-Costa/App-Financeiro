@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
 
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useDiscardGuard } from '../../../shared/hooks/useDiscardGuard';
 import { CompactAction } from '../../../shared/components/CompactAction';
 import { AccountChoice } from '../../../shared/components/AccountChoice';
 import { AccountRepository } from '../../accounts/infrastructure/account-repository';
@@ -261,6 +262,20 @@ export default function SettingsScreen() {
       automations.reserveFixedExpenses !== snapshot.automations.reserveFixedExpenses ||
       automations.autoPayFixedExpenses !== snapshot.automations.autoPayFixedExpenses);
 
+  const dirty = !!snapshot && (cycleChanged || salaryChanged || automationsChanged);
+  useDiscardGuard(dirty, busy);
+
+  function discardEdits() {
+    if (!snapshot || busyRef.current) return;
+    setCycleDay(lastCycle ? String(lastCycle.startDay) : '');
+    setSalaryAmount(latestSalary ? formatBRL(latestSalary.amountCents).replace('R$ ', '') : '');
+    setSalaryDay(String(latestSalary?.receiptDay ?? 20));
+    setSalaryAuto(latestSalary?.autoGenerate ?? true);
+    setSalaryAccount(latestSalary?.accountId ?? null);
+    setAutomations(snapshot.automations);
+    setMessage(null);
+  }
+
   return (
     <ScreenContainer includeTopInset={false} includeBottomInset>
       {!snapshot ? (
@@ -287,6 +302,10 @@ export default function SettingsScreen() {
         <>
           <AppCard style={styles.card}>
             <AppText variant="heading">Ciclo financeiro</AppText>
+            <AppText variant="caption" tone="secondary">
+              Escolha o dia em que começa seu período de controle. O ciclo não depende do
+              recebimento do salário.
+            </AppText>
             {currentCycle ? (
               <AppText
                 variant="caption"
@@ -323,6 +342,9 @@ export default function SettingsScreen() {
           </AppCard>
           <AppCard style={styles.card}>
             <AppText variant="heading">Salário mensal</AppText>
+            <AppText variant="caption" tone="secondary">
+              Opcional. O salário previsto não é dinheiro recebido.
+            </AppText>
             <Field
               label="Valor do salário (R$)"
               value={salaryAmount}
@@ -377,6 +399,9 @@ export default function SettingsScreen() {
           </AppCard>
           <AppCard style={styles.card}>
             <AppText variant="heading">Automações</AppText>
+            <AppText variant="caption" tone="secondary">
+              Os registros automáticos são locais e não movimentam contas bancárias.
+            </AppText>
             <Toggle
               label="Pagamento automático de faturas"
               value={automations.autoPayInvoices}
@@ -425,6 +450,14 @@ export default function SettingsScreen() {
               </AppText>
             ) : null}
           </AppCard>
+          {dirty ? (
+            <AppButton
+              title="Descartar alterações"
+              variant="secondary"
+              disabled={busy}
+              onPress={discardEdits}
+            />
+          ) : null}
           {busy ? (
             <ActivityIndicator color={colors.accent} accessibilityLabel="Salvando configurações" />
           ) : null}
@@ -432,6 +465,17 @@ export default function SettingsScreen() {
       )}
       <AppCard style={styles.card}>
         <AppText variant="heading">Gerenciamento</AppText>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Saldo inicial e entradas"
+          disabled={busy}
+          accessibilityState={{ disabled: busy }}
+          onPress={() => router.push('/entradas')}
+          style={styles.link}
+        >
+          <AppText style={styles.toggleLabel}>Saldo inicial e entradas</AppText>
+          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Gerenciar categorias"
@@ -474,14 +518,35 @@ export default function SettingsScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Exportar backup"
-          disabled={busy}
-          accessibilityState={{ disabled: busy }}
+          disabled={busy || dirty}
+          accessibilityState={{ disabled: busy || dirty }}
           onPress={() => router.push('/backup')}
           style={styles.link}
         >
           <AppText style={styles.toggleLabel}>Exportar backup TXT</AppText>
           <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
         </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Restaurar backup"
+          disabled={busy || dirty}
+          accessibilityState={{ disabled: busy || dirty }}
+          onPress={() => router.push('/restaurar-backup')}
+          style={styles.link}
+        >
+          <AppText style={styles.toggleLabel}>Restaurar backup TXT</AppText>
+          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+        </Pressable>
+        {dirty ? (
+          <AppText variant="caption" tone="secondary">
+            Salve ou descarte as alterações antes de acessar os backups.
+          </AppText>
+        ) : (
+          <AppText tone="secondary" variant="caption">
+            A restauração substitui os dados atuais e exige uma cópia de segurança.
+          </AppText>
+        )}
       </AppCard>
       <AppCard style={styles.about}>
         <AppText variant="heading">Sobre o aplicativo</AppText>

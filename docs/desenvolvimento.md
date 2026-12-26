@@ -94,11 +94,11 @@ O Android Studio não será obrigatório.
 - [ ] C34 - Implementar gráficos de relatórios.
 - [ ] C35 - Implementar exportação de backup TXT.
 - [ ] C36 - Implementar importação e restauração.
-- [ ] C37 - Implementar migração da planilha original.
+- C37 - Dispensado por decisão do usuário (cadastro manual de dados, sem commit).
 
 ### Fase 9 - Finalização
 
-- [ ] C38 - Finalizar primeiro acesso e configurações.
+- [x] C38 - Finalizar primeiro acesso e configurações.
 - [ ] C39 - Refinar acessibilidade, interface e desempenho.
 - [ ] C40 - Consolidar testes integrados e regressão.
 - [ ] C41 - Configurar integração contínua.

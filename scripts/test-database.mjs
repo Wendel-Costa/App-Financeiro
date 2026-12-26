@@ -1,3 +1,4 @@
+import { FirstAccessRepository } from '../build/database-tests/features/first-access/infrastructure/first-access-repository.js';
 import {
   prepareRestore,
   RestoreRepository,
@@ -4860,4 +4861,73 @@ test('C36 restaura banco sem movimentações e limpa a sequência quando não in
     contents(await new BackupRepository(source.session).create('0.1.0')),
     contents(document),
   );
+});
+
+test('C38 primeiro acesso não grava dados financeiros, conclui uma vez e persiste após reabrir', async (t) => {
+  const connect = fixture(t);
+  const db = connect();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const first = new FirstAccessRepository(session);
+  assert.equal(await first.needsWelcome(), true);
+  const before = await new BackupRepository(session).create('0.1.0');
+  await Promise.all([first.complete(), first.complete()]);
+  const after = await new BackupRepository(session).create('0.1.0');
+  assert.equal(after.tables.settings.length, 1);
+  assert.equal(after.tables.settings[0].key, 'first_access_completed');
+  assert.equal(after.tables.settings[0].value, '1');
+  for (const table of BACKUP_TABLES)
+    if (table !== 'settings') assert.deepEqual(after.tables[table], before.tables[table]);
+  await session.close();
+  const reopened = connect();
+  await initializeDatabase(reopened);
+  assert.equal(
+    await new FirstAccessRepository(new DatabaseSession(reopened)).needsWelcome(),
+    false,
+  );
+});
+
+test('C38 preserva usuários anteriores, inclusive somente categoria personalizada ou ciclo', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const first = new FirstAccessRepository(session);
+  await new CycleRuleRepository(session).initialize(20);
+  assert.equal(await first.needsWelcome(), false);
+  const before = await new BackupRepository(session).create('0.1.0');
+  await first.complete();
+  assert.deepEqual(contents(await new BackupRepository(session).create('0.1.0')), contents(before));
+  const other = fixture(t)();
+  await initializeDatabase(other);
+  const otherSession = new DatabaseSession(other);
+  await new CategoryRepository(otherSession).setArchived(sampleExpense.categoryId, true);
+  assert.equal(await new FirstAccessRepository(otherSession).needsWelcome(), false);
+  const third = fixture(t)();
+  await initializeDatabase(third);
+  const thirdSession = new DatabaseSession(third);
+  await put(third, 'preferencia', '1');
+  assert.equal(await new FirstAccessRepository(thirdSession).needsWelcome(), false);
+});
+
+test('C38 retorno após restauração distingue backup configurado e backup inicial', async (t) => {
+  const db = fixture(t)();
+  await initializeDatabase(db);
+  const session = new DatabaseSession(db);
+  const first = new FirstAccessRepository(session);
+  const backup = new BackupRepository(session);
+  const empty = await backup.create('0.1.0');
+  await first.complete();
+  const completed = await backup.create('0.1.0');
+  await new RestoreRepository(session).restore(
+    await prepareText(serializeBackup(empty)),
+    '0.1.0',
+    async () => {},
+  );
+  assert.equal(await first.needsWelcome(), true);
+  await new RestoreRepository(session).restore(
+    await prepareText(serializeBackup(completed)),
+    '0.1.0',
+    async () => {},
+  );
+  assert.equal(await first.needsWelcome(), false);
 });

@@ -352,3 +352,19 @@ resumo anterior à confirmação. A substituição usa a fila de escrita de
 antes de alterar dados e é atômica, inclusive na recriação dos triggers
 oficiais. O banco não é apagado nem substituído fisicamente. Após o
 commit, as telas são remontadas para descartar estados anteriores.
+
+### Primeiro acesso (C38)
+
+A rota da Home verifica o banco com um snapshot de leitura antes de mostrar as
+boas-vindas. Somente o banco sem registros, com as cinco categorias iniciais
+inalteradas, apresenta o primeiro acesso. Instalações anteriores com qualquer
+cadastro ou preferência seguem diretamente à Home; não há migração de esquema.
+A confirmação explícita de configuração manual ou de exploração salva apenas
+a preferência `first_access_completed` na tabela `settings`, incluída no backup.
+O cancelamento da restauração não marca a conclusão. Após restaurar, a
+interface é remontada e verifica o conteúdo efetivamente recuperado; um backup
+antigo completamente vazio pode voltar a apresentar as boas-vindas.
+
+As configurações permitem acesso direto às entradas e restauração. A edição
+não salva é protegida ao sair; a restauração não fica disponível enquanto houver
+alterações pendentes. O C37 foi dispensado por decisão do usuário.

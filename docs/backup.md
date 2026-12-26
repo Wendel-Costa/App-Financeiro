@@ -75,7 +75,7 @@ O arquivo é criado só depois de montar e serializar o documento.
 
 ## Importação e restauração (C36)
 
-Em Configurações → Exportar backup TXT → **Importar backup TXT**, escolha
+No primeiro acesso ou em Configurações → Dados e backup → **Restaurar backup TXT**, escolha
 um arquivo local. A seleção e a validação não modificam o banco atual.
 A leitura aceita UTF-8 (com BOM opcional), no máximo 32 MiB e 150 mil registros.
 Somente o formato lógico 1, esquema 18 e moeda BRL são aceitos.
@@ -106,8 +106,7 @@ normais podem então reconciliar os dados restaurados.
 
 O arquivo é validado estruturalmente e por consistência dos dados; não há
 assinatura digital nem garantia criptográfica de autenticidade. Importe
-somente arquivos de origem confiável. A conversão da planilha original
-será tratada no C37.
+somente arquivos de origem confiável. O C37 foi dispensado pelo usuário: os registros serão cadastrados manualmente.
 
 ## Privacidade e limites
 
