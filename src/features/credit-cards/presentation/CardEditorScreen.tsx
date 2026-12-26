@@ -145,7 +145,7 @@ export default function CardEditorScreen() {
     setBusy(true);
     setError('');
     try {
-      const card = cardFromDraft(data.draft);
+      const card = cardFromDraft({ ...data.draft, autoPay: id ? data.initial.autoPay : true });
       if (id) await repo.edit(id, card);
       else await repo.create(card);
       allowExit();
@@ -230,20 +230,6 @@ export default function CardEditorScreen() {
                   accessibilityLabel="Incluir compras no dia do fechamento"
                   value={draft.closingInclusive}
                   onValueChange={(closingInclusive) => update({ closingInclusive })}
-                  disabled={disabled}
-                />
-              </View>
-              <View style={styles.row}>
-                <View style={styles.grow}>
-                  <AppText>Pagamento automático</AppText>
-                  <AppText variant="caption" tone="secondary">
-                    Inclui faturas vencidas. Sem débito bancário.
-                  </AppText>
-                </View>
-                <Switch
-                  accessibilityLabel="Pagamento automático"
-                  value={draft.autoPay}
-                  onValueChange={(autoPay) => update({ autoPay })}
                   disabled={disabled}
                 />
               </View>

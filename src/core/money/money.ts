@@ -70,3 +70,16 @@ export function subtractCents(left: Cents, right: Cents): Cents {
 export function sumCents(values: readonly Cents[]): Cents {
   return values.reduce(addCents, 0);
 }
+
+// Digital banks shift one cent per digit. Never truncate an oversized paste.
+export function maskBalance(text: string): string {
+  const digits = text.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+  if (!digits) return text.startsWith('-') ? '-' : '';
+  const padded = digits.padStart(3, '0');
+  return (
+    (text.trim().startsWith('-') ? '-' : '') +
+    padded.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, '.') +
+    ',' +
+    padded.slice(-2)
+  );
+}

@@ -90,19 +90,9 @@ export default function FirstAccessHome() {
           <View style={styles.hero}>
             <BrandLogo size={80} />
             <AppText variant="title">Bem-vindo ao Financeiro</AppText>
-            <AppText tone="secondary" style={styles.center}>
-              Organize suas finanças no seu dispositivo, sem conectar contas bancárias.
-            </AppText>
           </View>
           <AppCard style={styles.card}>
             <AppText variant="heading">Começar do zero</AppText>
-            <AppText>
-              Defina o início do ciclo, o salário se houver e o saldo inicial na data em que começar
-              o controle.
-            </AppText>
-            <AppText variant="caption" tone="secondary">
-              Você pode cadastrar contas, cartões e movimentações depois, no seu ritmo.
-            </AppText>
             <AppButton
               title="Configurar manualmente"
               disabled={busy}
@@ -148,6 +138,6 @@ export default function FirstAccessHome() {
 
 const styles = StyleSheet.create({
   hero: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.lg },
-  center: { textAlign: 'center' },
+
   card: { gap: spacing.md },
 });

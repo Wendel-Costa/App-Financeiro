@@ -168,7 +168,7 @@ export async function reconcileScheduledPayments(db: TransactionConnection, toda
     SELECT i.id,c.payment_account_id AS account,i.due_date AS due,SUM(e.amount_cents) AS total
     FROM credit_invoices i JOIN credit_cards c ON c.id=i.card_id
     JOIN accounts a ON a.id=c.payment_account_id JOIN expenses e ON e.invoice_id=i.id AND e.cancelled=0
-    WHERE i.paid_on IS NULL AND i.due_date${inclusive ? '<=' : '<'}? AND c.auto_pay=1 AND c.archived=0 AND a.archived=0
+    WHERE i.paid_on IS NULL AND i.due_date${inclusive ? '<=' : '<'}? AND c.archived=0 AND a.archived=0
       AND NOT EXISTS(SELECT 1 FROM invoice_payments h WHERE h.invoice_id=i.id)
     GROUP BY i.id,c.payment_account_id,i.due_date ORDER BY i.due_date,i.id`,
       cutoff,

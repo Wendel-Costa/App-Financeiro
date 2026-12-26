@@ -224,40 +224,40 @@ export async function reconcileFixedOccurrences(
   let posted = 0;
   const warnings: { id: number; name: string; message: string }[] = [];
   const preferences = await readAutomations(db);
-  if (preferences.autoPayFixedExpenses) {
-    const from = await readFixedAutoFrom(db);
-    const rows = await db.getAllAsync<Row>(
-      `SELECT * FROM fixed_expense_schedule
-      WHERE state='pending' AND dueDate BETWEEN ? AND ? AND autoPay=1 AND manualOnly=0
+  const from = preferences.autoPayFixedExpenses
+    ? ((await readFixedAutoFrom(db)) ?? '0001-01-01')
+    : null;
+  const rows = await db.getAllAsync<Row>(
+    `SELECT * FROM fixed_expense_schedule
+      WHERE state='pending' AND dueDate BETWEEN COALESCE((SELECT value FROM settings WHERE key='fixed_auto_since:'||fixedExpenseId),?) AND ? AND autoPay=1 AND manualOnly=0
       ORDER BY dueDate,fixedExpenseId`,
-      from ?? '0001-01-01',
-      today,
-    );
-    let lastCreditDate = '';
-    for (const row of rows) {
-      if (settleEarlier && row.cardId && row.dueDate !== lastCreditDate) {
-        await settleEarlier(row.dueDate);
-        lastCreditDate = row.dueDate;
-      }
-      await db.execAsync('SAVEPOINT fixed_payment');
-      try {
-        await post(db, convert(row), row.dueDate, today, 'automatic');
-        posted++;
-      } catch (error) {
-        await db.execAsync('ROLLBACK TO fixed_payment');
-        const warning = paymentWarning(error);
-        if (!warning) throw error;
-        await db.runAsync(
-          `UPDATE fixed_expense_occurrences SET warning=?,version=version+1
+    from,
+    today,
+  );
+  let lastCreditDate = '';
+  for (const row of rows) {
+    if (settleEarlier && row.cardId && row.dueDate !== lastCreditDate) {
+      await settleEarlier(row.dueDate);
+      lastCreditDate = row.dueDate;
+    }
+    await db.execAsync('SAVEPOINT fixed_payment');
+    try {
+      await post(db, convert(row), row.dueDate, today, 'automatic');
+      posted++;
+    } catch (error) {
+      await db.execAsync('ROLLBACK TO fixed_payment');
+      const warning = paymentWarning(error);
+      if (!warning) throw error;
+      await db.runAsync(
+        `UPDATE fixed_expense_occurrences SET warning=?,version=version+1
           WHERE id=? AND warning IS NOT ?`,
-          warning,
-          row.id,
-          warning,
-        );
-        warnings.push({ id: row.id, name: row.name, message: warning });
-      } finally {
-        await db.execAsync('RELEASE fixed_payment');
-      }
+        warning,
+        row.id,
+        warning,
+      );
+      warnings.push({ id: row.id, name: row.name, message: warning });
+    } finally {
+      await db.execAsync('RELEASE fixed_payment');
     }
   }
   return { created, posted, warnings };

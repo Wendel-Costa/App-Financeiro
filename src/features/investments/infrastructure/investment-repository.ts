@@ -1,3 +1,5 @@
+import { investmentCategory } from '../../categories/infrastructure/category-repository';
+import { expenseFromDraft, type ExpenseDraft } from '../../expenses/domain/expense-form';
 import type { DatabaseReader, DatabaseSession } from '../../../core/database/database';
 import { parseFinancialDate } from '../../../core/dates/dates';
 import { readCashPosition } from '../../../core/money/cash-position';
@@ -117,6 +119,17 @@ async function validateWithdrawal(db: DatabaseReader, input: RedemptionInput, ol
 /** Both screens use this service. Each deposit is a single expense row; each redemption is a principal return. */
 export class InvestmentRepository {
   constructor(private readonly session: DatabaseSession) {}
+  contributeCash(draft: ExpenseDraft, today: string) {
+    return this.session.transaction(async (db) => {
+      const category = await investmentCategory(db);
+      const input = expenseFromDraft(
+        { ...draft, categoryId: category.id, paymentMethod: 'cash' },
+        today,
+        'investment',
+      );
+      return insertInvestmentExpense(db, input, today);
+    });
+  }
   contribute(input: ExpenseInput, today: string) {
     return this.session.transaction((db) => insertInvestmentExpense(db, input, today));
   }

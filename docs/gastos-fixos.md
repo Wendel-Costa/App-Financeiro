@@ -61,12 +61,12 @@ segue as fronteiras das regras financeiras. Em meses curtos o vencimento usa o
 | Reserva no ciclo | Registro automático | Comportamento de uma cobrança comum |
 |---|---|---|
 | Ativada | Desativado | O valor fica reservado até a confirmação manual. |
-| Ativada | Ativado | A reserva dá lugar à saída na data de cobrança, se a recorrência também autorizar o registro. |
-| Desativada | Ativado | A saída entra na data de cobrança, se autorizada pela recorrência. |
+| Ativada | Ativado | A reserva dá lugar à saída na data de cobrança. |
+| Desativada | Ativado | A saída entra na data de cobrança. |
 | Desativada | Desativado | A previsão permanece disponível até o registro manual. |
 
 O registro automático é local. O aplicativo não movimenta uma conta bancária.
-A ativação global grava a data civil inicial. Vencimentos anteriores a essa
+Desde o C39, a ativação individual grava a data civil inicial em `fixed_auto_since:<id>` na tabela `settings`, também exportada no backup. Um cadastro legado sem essa chave conserva a regra antiga até a escolha individual. O botão **Pagar** registra a data de hoje diretamente na lista. Para outra data, abra os detalhes. Vencimentos anteriores a essa
 data ficam para conferência manual. A reconciliação conserva o vencimento
 original ao recuperar registros posteriores à ativação. Ao mudar a preferência
 de reserva, as pendências do ciclo aberto são recalculadas. Os ciclos já

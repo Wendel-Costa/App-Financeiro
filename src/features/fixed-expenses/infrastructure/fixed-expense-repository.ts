@@ -3,6 +3,7 @@ import type {
   DatabaseSession,
   TransactionConnection,
 } from '../../../core/database/database';
+import { readAutomations } from '../../settings/infrastructure/financial-settings-repository';
 import { parseFinancialDate } from '../../../core/dates/dates';
 import {
   planFixedExpenseCharges,
@@ -168,6 +169,24 @@ function requireEditable(
     throw new Error('A data do dispositivo é anterior à última alteração.');
 }
 
+// Old backups have only the global gate. An explicit choice from C39 starts
+// on the day it was made and must never settle earlier open bills.
+async function startIndividual(db: TransactionConnection, id: string, date: string) {
+  await db.runAsync(
+    'INSERT INTO settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at',
+    'fixed_auto_since:' + id,
+    date,
+    new Date().toISOString(),
+  );
+}
+async function enabledFor(db: DatabaseReader, item: FixedExpenseRevision) {
+  if (!item.autoPay) return false;
+  const explicit = await db.getFirstAsync(
+    'SELECT key FROM settings WHERE key=?',
+    'fixed_auto_since:' + item.id,
+  );
+  return !!explicit || (await readAutomations(db)).autoPayFixedExpenses;
+}
 export class FixedExpenseRepository {
   constructor(private readonly session: DatabaseSession) {}
 
@@ -185,7 +204,11 @@ export class FixedExpenseRepository {
   }
 
   get(id: string): Promise<FixedExpenseRevision> {
-    return this.session.read((db) => readCurrent(db, id));
+    return this.session.read(async (db) => {
+      const item = await readCurrent(db, id);
+      if (item.autoPay && !(await enabledFor(db, item))) return { ...item, autoPay: false };
+      return item;
+    });
   }
 
   history(id: string): Promise<FixedExpenseRevision[]> {
@@ -217,6 +240,7 @@ export class FixedExpenseRepository {
         generated.id,
         now,
       );
+      if (value.autoPay) await startIndividual(db, generated.id, date);
       return appendRevision(
         db,
         generated.id,
@@ -243,6 +267,7 @@ export class FixedExpenseRepository {
       const nextState = state ?? previous.state;
       validateFixedExpenseState(nextState);
       if (nextState === 'deleted') throw new Error('Use a ação de exclusão da recorrência.');
+      if (value.autoPay && !(await enabledFor(db, previous))) await startIndividual(db, id, date);
       if (nextState === previous.state && sameFixedExpense(previous, value)) return previous;
       await checkReferences(
         db,

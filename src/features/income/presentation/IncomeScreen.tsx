@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { NativeDateField } from '../../../shared/components/NativeDateField';
+import {
+  Platform,
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
 import {
   automationFailure,
   getAutomationService,
 } from '../../automations/infrastructure/financial-automation-service';
 import { formatDateBR, todayLocal } from '../../../core/dates/dates';
-import { formatBRL, parseBRL } from '../../../core/money/money';
+import { formatBRL, parseBRL, maskBalance } from '../../../core/money/money';
 import { AccountChoice } from '../../../shared/components/AccountChoice';
 import { CompactAction } from '../../../shared/components/CompactAction';
 import { AppCard, AppText, ScreenContainer } from '../../../shared/components';
@@ -56,22 +65,31 @@ function Field({
   onChange,
   disabled,
   money = false,
+  date = false,
+  bank = false,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   disabled?: boolean;
   money?: boolean;
+  date?: boolean;
+  bank?: boolean;
 }) {
+  if (Platform.OS === 'android' && date)
+    return (
+      <NativeDateField label={label} value={value} onChange={onChange} disabled={!!disabled} />
+    );
   return (
     <View style={styles.field}>
-      <AppText variant="label">{label}</AppText>
+      <AppText variant="label">{date ? label + ' (AAAA-MM-DD)' : label}</AppText>
       <TextInput
-        accessibilityLabel={label}
+        accessibilityLabel={date ? label + ' (AAAA-MM-DD)' : label}
         value={value}
         onChangeText={onChange}
         editable={!disabled}
         autoCorrect={false}
+        keyboardType={bank ? 'number-pad' : money ? 'decimal-pad' : 'default'}
         maxLength={money ? 32 : 160}
         style={styles.input}
       />
@@ -183,10 +201,15 @@ export default function IncomeScreen() {
       () => setDraft(null),
     );
   }
+  const showOpening =
+    !opening ||
+    !cycles.length ||
+    todayLocal() < resolveFinancialCycle(opening.startDate, cycles).endExclusive;
   const editor = draft ? (
     <View style={styles.editor}>
       <Field
-        label="Data (AAAA-MM-DD)"
+        label="Data"
+        date
         value={draft.date}
         onChange={(date) => update({ date })}
         disabled={busy}
@@ -275,75 +298,91 @@ export default function IncomeScreen() {
         )
       ) : (
         <>
-          <AppCard style={styles.editor}>
-            <AppText variant="heading">Saldo inicial</AppText>
-            {openingEdit ? (
-              <>
-                <Field
-                  label="Início do controle (AAAA-MM-DD)"
-                  value={openingDate}
-                  onChange={setOpeningDate}
-                  disabled={busy || opening !== null}
-                />
-                <Field
-                  label="Saldo inicial (R$)"
-                  value={openingAmount}
-                  onChange={setOpeningAmount}
-                  disabled={busy}
-                  money
-                />
-                {!opening ? (
-                  <AppText variant="caption" tone="secondary">
-                    A data inicial não poderá ser alterada após salvar.
-                  </AppText>
-                ) : null}
-                <View style={styles.actions}>
-                  <CompactAction
-                    filled
-                    title="Salvar"
-                    accent
+          {showOpening ? (
+            <AppCard style={styles.editor}>
+              <AppText variant="heading">Saldo inicial</AppText>
+              {openingEdit ? (
+                <>
+                  <Field
+                    label="Início do controle"
+                    date
+                    value={openingDate}
+                    onChange={setOpeningDate}
+                    disabled={busy || opening !== null}
+                  />
+                  <Field
+                    label="Saldo inicial (R$)"
+                    bank
+                    value={openingAmount}
+                    onChange={(value) => setOpeningAmount(maskBalance(value))}
                     disabled={busy}
-                    onPress={() => {
-                      void mutate(
-                        () =>
-                          repo.saveOpening(
-                            { startDate: openingDate.trim(), amountCents: parseBRL(openingAmount) },
-                            todayLocal(),
-                          ),
-                        () => setOpeningEdit(false),
-                      );
-                    }}
+                    money
                   />
                   <CompactAction
-                    filled
-                    title="Cancelar"
+                    title={
+                      openingAmount.startsWith('-') ? 'Usar saldo positivo' : 'Usar saldo negativo'
+                    }
                     disabled={busy}
-                    onPress={() => setOpeningEdit(false)}
+                    onPress={() =>
+                      setOpeningAmount((old) => (old.startsWith('-') ? old.slice(1) : '-' + old))
+                    }
                   />
-                </View>
-              </>
-            ) : (
-              <>
-                {opening ? (
-                  <>
-                    <AppText variant="heading">{formatBRL(opening.amountCents)}</AppText>
+                  {!opening ? (
                     <AppText variant="caption" tone="secondary">
-                      Desde {formatDateBR(opening.startDate)}
+                      A data inicial não poderá ser alterada após salvar.
                     </AppText>
-                  </>
-                ) : (
-                  <AppText tone="secondary" variant="caption">
-                    Não configurado
-                  </AppText>
-                )}
-                <CompactAction
-                  title={opening ? 'Editar saldo' : 'Configurar'}
-                  disabled={busy || draft !== null}
-                  onPress={startOpening}
-                />
-              </>
-            )}
-          </AppCard>
+                  ) : null}
+                  <View style={styles.actions}>
+                    <CompactAction
+                      filled
+                      title="Salvar"
+                      accent
+                      disabled={busy}
+                      onPress={() => {
+                        void mutate(
+                          () =>
+                            repo.saveOpening(
+                              {
+                                startDate: openingDate.trim(),
+                                amountCents: parseBRL(openingAmount),
+                              },
+                              todayLocal(),
+                            ),
+                          () => setOpeningEdit(false),
+                        );
+                      }}
+                    />
+                    <CompactAction
+                      filled
+                      title="Cancelar"
+                      disabled={busy}
+                      onPress={() => setOpeningEdit(false)}
+                    />
+                  </View>
+                </>
+              ) : (
+                <>
+                  {opening ? (
+                    <>
+                      <AppText variant="heading">{formatBRL(opening.amountCents)}</AppText>
+                      <AppText variant="caption" tone="secondary">
+                        Desde {formatDateBR(opening.startDate)}
+                      </AppText>
+                    </>
+                  ) : (
+                    <AppText tone="secondary" variant="caption">
+                      Não configurado
+                    </AppText>
+                  )}
+                  <CompactAction
+                    title={opening ? 'Editar saldo' : 'Configurar'}
+                    disabled={busy || draft !== null}
+                    onPress={startOpening}
+                  />
+                </>
+              )}
+            </AppCard>
+          ) : null}
           <View style={styles.actions}>
             <AppText variant="heading" style={styles.grow}>
               Histórico
@@ -351,7 +390,7 @@ export default function IncomeScreen() {
             <CompactAction
               title="+ Nova entrada"
               accent
-              disabled={busy || draft !== null || openingEdit}
+              disabled={busy || draft !== null || (showOpening && openingEdit)}
               onPress={() => {
                 setDraft(blank());
                 setError('');
@@ -400,7 +439,7 @@ export default function IncomeScreen() {
                   <View style={styles.actions}>
                     <CompactAction
                       title="Editar"
-                      disabled={busy || draft !== null || openingEdit}
+                      disabled={busy || draft !== null || (showOpening && openingEdit)}
                       onPress={() => {
                         setDraft({
                           id: item.id,
@@ -415,7 +454,7 @@ export default function IncomeScreen() {
                     />
                     <CompactAction
                       title="Excluir"
-                      disabled={busy || draft !== null || openingEdit}
+                      disabled={busy || draft !== null || (showOpening && openingEdit)}
                       onPress={() =>
                         Alert.alert(
                           'Excluir entrada?',

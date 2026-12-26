@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
 import { getAutomationService } from '../../automations/infrastructure/financial-automation-service';
-import { addDays, formatDateBR, todayLocal } from '../../../core/dates/dates';
+import { formatDateBR, todayLocal } from '../../../core/dates/dates';
 import { formatBRL } from '../../../core/money/money';
 import { AppCard, AppText, ScreenContainer } from '../../../shared/components';
 import { CompactAction } from '../../../shared/components/CompactAction';
@@ -18,6 +18,7 @@ import { CycleRuleRepository } from '../../financial-cycles/infrastructure/cycle
 import {
   filterPortfolio,
   investmentMovements,
+  investmentNeighbors,
   summarizeInvestmentPeriod,
   type MovementFilter,
   type PortfolioFilter,
@@ -118,16 +119,18 @@ export default function InvestmentsScreen() {
     () => (data ? investmentMovements(data.contributions, data.redemptions) : []),
     [data],
   );
-  const cycle = useMemo(
-    () =>
-      snapshot
-        ? resolveFinancialCycle(
-            anchor && anchor <= snapshot.today ? anchor : snapshot.today,
-            snapshot.rules,
-          )
-        : null,
-    [snapshot, anchor],
-  );
+  const cycle = useMemo(() => {
+    if (!snapshot) return null;
+    const target = anchor && anchor <= snapshot.today ? anchor : snapshot.today;
+    const chosen = resolveFinancialCycle(target, snapshot.rules);
+    if (
+      !movements.length ||
+      movements.some((m) => m.date >= chosen.start && m.date < chosen.endExclusive)
+    )
+      return chosen;
+    return resolveFinancialCycle(movements[0]?.date ?? target, snapshot.rules);
+  }, [snapshot, anchor, movements]);
+  const { previous, next } = investmentNeighbors(movements, cycle);
   const period = useMemo(
     () => summarizeInvestmentPeriod(movements, allDates ? null : cycle),
     [movements, allDates, cycle],
@@ -207,34 +210,27 @@ export default function InvestmentsScreen() {
             <View style={styles.divider} />
             <Metric label="Total aportado" value={data.contributedCents} />
             <Metric label="Total resgatado" value={data.redeemedCents} />
-            <Metric label="Vinculado a metas" value={allocation.allocatedCents} />
-            <Metric label="Sem vínculo" value={allocation.unallocatedCents} />
-          </AppCard>
-          <AppCard style={styles.group}>
-            <AppText variant="label">Patrimônio líquido atual (registrado)</AppText>
-            <AppText variant="heading">
-              {data.netWorthCents === null
-                ? 'Saldo inicial não definido'
-                : formatBRL(data.netWorthCents)}
-            </AppText>
-            <AppText variant="caption" tone="secondary">
-              Caixa + capital líquido − dívida de cartão.
-            </AppText>
           </AppCard>
           <Options options={views} value={view} onChange={setView} />
           {view === 'goals' ? (
-            <GoalsPanel
-              today={snapshot.today}
-              filter={goalFilter}
-              onFilter={setGoalFilter}
-              allocations={data.allocations}
-              contributions={data.contributions}
-              byGoal={allocation.byGoal}
-              onAllocate={() => {
-                setPortfolioFilter('active');
-                setView('portfolio');
-              }}
-            />
+            <>
+              <AppCard style={styles.group}>
+                <Metric label="Vinculado a metas" value={allocation.allocatedCents} />
+                <Metric label="Sem vínculo" value={allocation.unallocatedCents} />
+              </AppCard>
+              <GoalsPanel
+                today={snapshot.today}
+                filter={goalFilter}
+                onFilter={setGoalFilter}
+                allocations={data.allocations}
+                contributions={data.contributions}
+                byGoal={allocation.byGoal}
+                onAllocate={() => {
+                  setPortfolioFilter('active');
+                  setView('portfolio');
+                }}
+              />
+            </>
           ) : view === 'history' ? (
             <AppCard style={styles.group}>
               <View style={styles.split}>
@@ -255,8 +251,8 @@ export default function InvestmentsScreen() {
                     <CompactAction
                       title="‹"
                       accessibilityLabel="Ciclo anterior"
-                      disabled={!movements.some((item) => item.date < cycle.start)}
-                      onPress={() => move(addDays(cycle.start, -1))}
+                      disabled={!previous}
+                      onPress={() => move(previous ?? null)}
                     />
                     <View style={styles.grow}>
                       <AppText variant="label" style={styles.center}>
@@ -270,11 +266,11 @@ export default function InvestmentsScreen() {
                     <CompactAction
                       title="›"
                       accessibilityLabel="Próximo ciclo"
-                      disabled={cycle.endExclusive > snapshot.today}
-                      onPress={() => move(cycle.endExclusive)}
+                      disabled={!next}
+                      onPress={() => move(next ?? null)}
                     />
                   </View>
-                  {cycle.endExclusive <= snapshot.today ? (
+                  {next && cycle.endExclusive <= snapshot.today ? (
                     <CompactAction title="Voltar ao ciclo atual" onPress={() => move(null)} />
                   ) : null}
                 </>
@@ -381,9 +377,7 @@ export default function InvestmentsScreen() {
                         ' · Aportado ' +
                         formatBRL(item.expense.amountCents) +
                         ' · Resgatado ' +
-                        formatBRL(item.redeemedCents) +
-                        ' · Vinculado ' +
-                        formatBRL(allocation.byContribution.get(item.expense.id) ?? 0),
+                        formatBRL(item.redeemedCents),
                     }}
                     style={({ pressed }) => [styles.portfolioDetails, pressed && styles.pressed]}
                     onPress={() => openContribution(item.expense.id)}
@@ -401,16 +395,6 @@ export default function InvestmentsScreen() {
                     <Metric label="Aportado" value={item.expense.amountCents} />
                     <Metric label="Resgatado" value={item.redeemedCents} />
                     <Metric label="Saldo do aporte" value={item.remainingCents} />
-                    <Metric
-                      label="Vinculado"
-                      value={allocation.byContribution.get(item.expense.id) ?? 0}
-                    />
-                    <Metric
-                      label="Sem vínculo no aporte"
-                      value={
-                        item.remainingCents - (allocation.byContribution.get(item.expense.id) ?? 0)
-                      }
-                    />
                   </Pressable>
                   {item.remainingCents > 0 ? (
                     <View style={styles.actions}>

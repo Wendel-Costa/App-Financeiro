@@ -1,7 +1,7 @@
 export const colors = {
   primary: '#A8D5BA',
-  secondary: '#D8EBDD',
-  accent: '#347A53',
+  secondary: '#DAEFE2',
+  accent: '#246C49',
 
   background: '#F6F8F5',
   surface: '#FFFFFF',
@@ -10,7 +10,7 @@ export const colors = {
   textSecondary: '#52635A',
   textOnAccent: '#FFFFFF',
 
-  border: '#E3EAE5',
+  border: '#DBE6DF',
 
   success: '#438A5E',
   warning: '#C68B35',
@@ -81,7 +81,7 @@ export const typography = {
 
 export const dimensions = {
   minimumTouchTarget: 48,
-  screenPadding: 24,
+  screenPadding: 16,
   contentMaxWidth: 600,
   logoSize: 104,
 } as const;

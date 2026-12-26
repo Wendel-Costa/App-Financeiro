@@ -3,8 +3,8 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
-import { addDays, formatDateBR, todayLocal } from '../../../core/dates/dates';
-import { AppCard, AppText, BrandLogo, ScreenContainer } from '../../../shared/components';
+import { formatDateBR, todayLocal } from '../../../core/dates/dates';
+import { AppCard, AppText, ScreenContainer } from '../../../shared/components';
 import { CompactAction } from '../../../shared/components/CompactAction';
 import { APP_INFO } from '../../../shared/constants/app-info';
 import { colors, dimensions, radius, spacing } from '../../../theme';
@@ -23,7 +23,7 @@ import {
   type DashboardSnapshot,
 } from '../../financial-summary/infrastructure/financial-summary-repository';
 import { InvestmentRepository } from '../../investments/infrastructure/investment-repository';
-import { ActivityCard, CategoriesCard, CurrentCards, PositionCard } from './DashboardCards';
+import { CategoriesCard, CurrentCards, PositionCard } from './DashboardCards';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -34,7 +34,7 @@ export default function HomeScreen() {
   const expenses = useMemo(() => new ExpenseRepository(session), [session]);
   const investments = useMemo(() => new InvestmentRepository(session), [session]);
   const [models, setModels] = useState<ExpenseTemplate[]>([]);
-  const [anchor, setAnchor] = useState<string | null>(null);
+
   const [data, setData] = useState<DashboardSnapshot | null>(null);
   const [loadingState, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -58,7 +58,7 @@ export default function HomeScreen() {
         const request = ++sequence;
         try {
           const [snapshot, favorites] = await Promise.all([
-            repo.dashboard(todayLocal(), anchor),
+            repo.dashboard(todayLocal(), null),
             templates.list(),
           ]);
           if (active && request === sequence) {
@@ -101,22 +101,14 @@ export default function HomeScreen() {
         active = false;
         unsubscribe();
       };
-    }, [anchor, revision, repo, templates, automation, receiveNotice]),
+    }, [revision, repo, templates, automation, receiveNotice]),
   );
 
-  function select(date: string | null) {
-    setLoading(true);
-    setAnchor(date);
-  }
   const income = () => router.push('/entradas');
   const busy = quick.busy || loading;
   return (
     <ScreenContainer>
       <View style={styles.header}>
-        <BrandLogo size={48} />
-        <AppText variant="title" style={styles.name}>
-          {APP_INFO.name}
-        </AppText>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Abrir configurações"
@@ -127,18 +119,29 @@ export default function HomeScreen() {
         >
           <Ionicons name="settings-outline" color={colors.accent} size={24} />
         </Pressable>
+        <AppText variant="title" style={[styles.name, styles.center]}>
+          {APP_INFO.name}
+        </AppText>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Abrir relatórios"
+          disabled={quick.busy}
+          accessibilityState={{ disabled: quick.busy }}
+          onPress={() => router.push('/relatorios')}
+          style={({ pressed }) => [styles.settings, pressed && styles.pressed]}
+        >
+          <Ionicons name="bar-chart-outline" color={colors.accent} size={24} />
+        </Pressable>
       </View>
       <View style={styles.header}>
         <AppText variant="heading" style={styles.name}>
           Visão geral
         </AppText>
-        <CompactAction
-          title="Relatórios"
-          accessibilityLabel="Abrir relatórios"
-          accent
-          disabled={quick.busy}
-          onPress={() => router.push('/relatorios')}
-        />
+        {data && !loading ? (
+          <AppText variant="caption" tone="secondary">
+            {formatDateBR(data.cycle.start)} – {formatDateBR(data.cycle.endInclusive)}
+          </AppText>
+        ) : null}
       </View>
       <QuickNotice
         notice={quick.notice}
@@ -161,9 +164,6 @@ export default function HomeScreen() {
             {error}
           </AppText>
           <CompactAction title="Tentar novamente" disabled={busy} onPress={refresh} />
-          {anchor !== null ? (
-            <CompactAction title="Voltar ao ciclo atual" onPress={() => select(null)} />
-          ) : null}
         </AppCard>
       ) : null}
       {loading ? (
@@ -181,91 +181,32 @@ export default function HomeScreen() {
       ) : null}
       {!loading && !error && data ? (
         <>
-          <AppCard style={styles.group}>
-            <View style={styles.header}>
-              <CompactAction
-                title="‹"
-                accessibilityLabel="Ciclo anterior"
-                disabled={busy || data.cycle.start === '0001-01-01'}
-                onPress={() => select(addDays(data.cycle.start, -1))}
-              />
-              <View style={styles.name}>
-                <AppText variant="label" style={styles.center}>
-                  {String(data.cycle.referenceMonth.month).padStart(2, '0')}/
-                  {data.cycle.referenceMonth.year} · {data.closed ? 'Encerrado' : 'Atual'}
-                </AppText>
-                <AppText variant="caption" tone="secondary" style={styles.center}>
-                  {formatDateBR(data.cycle.start)} – {formatDateBR(data.cycle.endInclusive)}
-                </AppText>
-              </View>
-              <CompactAction
-                title="›"
-                accessibilityLabel="Próximo ciclo"
-                disabled={busy || !data.closed}
-                onPress={() =>
-                  select(
-                    data.cycle.endExclusive === data.currentCycleStart
-                      ? null
-                      : data.cycle.endExclusive,
-                  )
-                }
-              />
-            </View>
-            {data.closed ? (
-              <CompactAction
-                title="Voltar ao ciclo atual"
-                accent
-                disabled={busy}
-                onPress={() => select(null)}
-              />
-            ) : null}
-          </AppCard>
           <PositionCard data={data} busy={busy} onIncome={income} />
-          {data.closed ? (
-            <AppText variant="caption" tone="secondary">
-              Valores realizados até {formatDateBR(data.through)}, recalculados com as correções
-              atuais. Reservas, limites e metas são exibidos somente no ciclo atual.
-            </AppText>
-          ) : (
-            <>
-              <View style={styles.actions}>
-                <CompactAction
-                  title="+ Novo gasto"
-                  filled
-                  accent
-                  disabled={busy}
-                  onPress={() => router.push('/gasto-formulario')}
-                />
-                <CompactAction
-                  title="+ Registrar entrada"
-                  accent
-                  disabled={busy}
-                  onPress={income}
-                />
-                <CompactAction
-                  title="+ Aporte"
-                  accent
-                  disabled={busy}
-                  onPress={() =>
-                    router.push({
-                      pathname: '/gasto-formulario',
-                      params: { tipo: 'aporte', origem: 'investimentos' },
-                    })
-                  }
-                />
-              </View>
-              <QuickFavorites
-                models={models}
-                busy={busy}
-                onActivate={(model) => void quick.activate(model)}
-              />
-            </>
-          )}
-          <ActivityCard
-            key={`activity-${data.cycle.id}`}
-            data={data}
+          <View style={styles.actions}>
+            <CompactAction
+              title="+ Novo gasto"
+              filled
+              accent
+              disabled={busy}
+              onPress={() => router.push('/gasto-formulario')}
+            />
+            <CompactAction title="+ Registrar entrada" accent disabled={busy} onPress={income} />
+            <CompactAction
+              title="+ Aporte"
+              accent
+              disabled={busy}
+              onPress={() =>
+                router.push({
+                  pathname: '/gasto-formulario',
+                  params: { tipo: 'aporte', origem: 'investimentos' },
+                })
+              }
+            />
+          </View>
+          <QuickFavorites
+            models={models}
             busy={busy}
-            onIncome={income}
+            onActivate={(model) => void quick.activate(model)}
           />
           <CategoriesCard key={`categories-${data.cycle.id}`} data={data} />
           <CurrentCards
@@ -291,7 +232,10 @@ const styles = StyleSheet.create({
     minWidth: dimensions.minimumTouchTarget,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   pressed: { backgroundColor: colors.secondary },
   group: { gap: spacing.sm },

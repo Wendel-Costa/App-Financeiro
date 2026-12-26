@@ -83,12 +83,13 @@ export default function ExpenseEditorScreen() {
       setLoadError('');
       async function load() {
         try {
+          const simple = tipo === 'aporte' && id === undefined;
           const [rules, cats, accts, cards, limits] = await Promise.all([
             cycleRepo.list(),
-            categoryRepo.list(true),
+            simple ? [] : categoryRepo.list(true),
             accountRepo.list(true),
-            cardRepo.list(true),
-            limitRepo.list(typeof id === 'string' ? id : null),
+            simple ? [] : cardRepo.list(true),
+            simple ? [] : limitRepo.list(typeof id === 'string' ? id : null),
           ]);
           if (!rules.length)
             throw new Error('Configure o ciclo financeiro antes de registrar gastos.');
@@ -219,15 +220,15 @@ export default function ExpenseEditorScreen() {
     let completed = false;
     try {
       const today = todayLocal();
-      const value = expenseFromDraft(data.draft, today, data.kind);
+      const input = () => expenseFromDraft(data.draft, today, data.kind);
       const saved =
         data.kind === 'investment'
           ? typeof id === 'string'
-            ? await investments.editContribution(id, value, today, data.expectedUpdatedAt ?? '')
-            : await investments.contribute(value, today)
+            ? await investments.editContribution(id, input(), today, data.expectedUpdatedAt ?? '')
+            : await investments.contributeCash(data.draft, today)
           : typeof id === 'string'
-            ? await repo.edit(id, value, today)
-            : await repo.create(value, today);
+            ? await repo.edit(id, input(), today)
+            : await repo.create(input(), today);
       if (origem !== 'investimentos') {
         if (saved.paymentMethod !== 'credit') publishSavedExpenseDate(saved.date);
         else if (id === undefined) publishQuickNotice(saved);
@@ -281,6 +282,7 @@ export default function ExpenseEditorScreen() {
             <ExpenseForm
               draft={data.draft}
               investment={isInvestment}
+              simpleContribution={isInvestment && !id}
               onChange={update}
               categories={categories}
               accounts={accounts}

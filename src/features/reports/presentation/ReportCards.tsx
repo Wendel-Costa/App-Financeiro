@@ -245,6 +245,9 @@ export function SeriesChart({ report }: { report: FinancialReport }) {
   return (
     <AppCard style={styles.group}>
       <AppText variant="heading">Evolução no período</AppText>
+      {!series.length ? (
+        <AppText tone="secondary">Nenhum ciclo com movimentação no período.</AppText>
+      ) : null}
       <AppText variant="caption" tone="secondary">
         Receitas e consumo na mesma escala; saldo de fechamento com zero no centro. O consumo não
         representa diretamente as saídas de caixa.

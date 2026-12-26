@@ -305,7 +305,13 @@ dos respectivos módulos.
 
 ## Primeiro acesso
 
-Em uma instalação sem dados, a Home oferece configuração manual, exploração sem configurar ou restauração de backup TXT. O aplicativo não preenche saldos ou lançamentos por conta própria. Nas configurações, acesse **Saldo inicial e entradas** e **Restaurar backup TXT** diretamente.
+Em uma instalação sem dados, a Home oferece configuração manual, exploração sem configurar ou restauração de backup TXT. O aplicativo não preenche saldos ou lançamentos por conta própria. Nas configurações, acesse **Entradas de dinheiro** e **Restaurar backup TXT** diretamente.
+
+## Uso no Android (C39)
+
+A engrenagem à esquerda abre as configurações. O gráfico à direita abre os relatórios. A aba **Investir** reúne carteira, movimentações e metas. Consulte [os critérios do resumo](docs/dashboard.md) e [as automações](docs/configuracoes-financeiras.md).
+
+O calendário do Android usa `@react-native-community/datetimepicker` 9.2.1, incluído no arquivo de dependências travadas. Execute `npm ci` ao aplicar a atualização. Dias recorrentes continuam numéricos de 1 a 31.
 
 ## Limitações atuais
 

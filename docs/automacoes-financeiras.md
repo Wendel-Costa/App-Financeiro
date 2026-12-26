@@ -70,8 +70,7 @@ reflete os registros confirmados, reservas e transporte corrigido.
 
 O processamento ocorre localmente, não paga faturas ou realiza transferências
 em bancos. O aplicativo deve ser aberto novamente para recuperar vencimentos
-após um período sem uso. As preferências globais e individuais anteriores
-continuam independentes, e os limites de crédito e estornos são preservados.
+após um período sem uso. O C39 concentra a quitação de faturas nas configurações e o registro de fixos em cada recorrência. Reservas continuam independentes. Os limites de crédito e estornos são preservados.
 Não há nova migração: o banco permanece na versão 18.
 
 Os testes SQLite verificam recuperação de meses, coalescência, idempotência,

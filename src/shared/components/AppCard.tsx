@@ -19,7 +19,9 @@ export function AppCard({ variant = 'default', style, children, ...props }: AppC
 const styles = StyleSheet.create({
   container: {
     backgroundColor: colors.surface,
-    borderRadius: radius.xl,
+    borderRadius: radius.lg,
+    elevation: 1,
+    shadowColor: colors.textSecondary,
     borderWidth: 1,
     borderColor: colors.border,
     padding: spacing.lg,

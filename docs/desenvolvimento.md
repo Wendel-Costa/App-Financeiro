@@ -99,7 +99,7 @@ O Android Studio não será obrigatório.
 ### Fase 9 - Finalização
 
 - [x] C38 - Finalizar primeiro acesso e configurações.
-- [ ] C39 - Refinar acessibilidade, interface e desempenho.
+- [x] C39 - Refinar acessibilidade, interface e desempenho.
 - [ ] C40 - Consolidar testes integrados e regressão.
 - [ ] C41 - Configurar integração contínua.
 - [ ] C42 - Consolidar EAS Build e geração de APK.

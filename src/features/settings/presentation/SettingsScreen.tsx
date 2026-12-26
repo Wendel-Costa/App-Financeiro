@@ -1,11 +1,12 @@
+import { Toggle } from '../../../shared/components/AutomationToggle';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useDiscardGuard } from '../../../shared/hooks/useDiscardGuard';
 import { CompactAction } from '../../../shared/components/CompactAction';
-import { AccountChoice } from '../../../shared/components/AccountChoice';
+import { Choice } from '../../expenses/presentation/ExpenseForm';
 import { AccountRepository } from '../../accounts/infrastructure/account-repository';
 import type { Account } from '../../accounts/domain/account';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
@@ -54,34 +55,8 @@ function Field({ label, value, onChangeText, disabled, money = false }: FieldPro
         keyboardType={money ? 'decimal-pad' : 'number-pad'}
         maxLength={money ? 32 : 2}
         style={styles.input}
-        placeholder={money ? '0,00' : '20'}
+        placeholder={money ? '0,00' : 'Informe o dia (1 a 31)'}
         placeholderTextColor={colors.textSecondary}
-      />
-    </View>
-  );
-}
-
-function Toggle({
-  label,
-  value,
-  onChange,
-  disabled,
-}: {
-  label: string;
-  value: boolean;
-  onChange: (value: boolean) => void;
-  disabled: boolean;
-}) {
-  return (
-    <View style={styles.toggle}>
-      <AppText style={styles.toggleLabel}>{label}</AppText>
-      <Switch
-        accessibilityLabel={label}
-        value={value}
-        onValueChange={onChange}
-        disabled={disabled}
-        trackColor={{ false: colors.border, true: colors.accent }}
-        thumbColor={colors.surface}
       />
     </View>
   );
@@ -94,6 +69,8 @@ export default function SettingsScreen() {
   const accountRepo = useMemo(() => new AccountRepository(session), [session]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountError, setAccountError] = useState(false);
+  const [pendingAccount, setPendingAccount] = useState(false);
+  const [choiceKey, setChoiceKey] = useState(0);
   const [salaryAccount, setSalaryAccount] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<FinancialSettingsSnapshot | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -262,7 +239,8 @@ export default function SettingsScreen() {
       automations.reserveFixedExpenses !== snapshot.automations.reserveFixedExpenses ||
       automations.autoPayFixedExpenses !== snapshot.automations.autoPayFixedExpenses);
 
-  const dirty = !!snapshot && (cycleChanged || salaryChanged || automationsChanged);
+  const dirty =
+    !!snapshot && (pendingAccount || cycleChanged || salaryChanged || automationsChanged);
   useDiscardGuard(dirty, busy);
 
   function discardEdits() {
@@ -271,6 +249,8 @@ export default function SettingsScreen() {
     setSalaryAmount(latestSalary ? formatBRL(latestSalary.amountCents).replace('R$ ', '') : '');
     setSalaryDay(String(latestSalary?.receiptDay ?? 20));
     setSalaryAuto(latestSalary?.autoGenerate ?? true);
+    setChoiceKey((k) => k + 1);
+    setPendingAccount(false);
     setSalaryAccount(latestSalary?.accountId ?? null);
     setAutomations(snapshot.automations);
     setMessage(null);
@@ -303,8 +283,7 @@ export default function SettingsScreen() {
           <AppCard style={styles.card}>
             <AppText variant="heading">Ciclo financeiro</AppText>
             <AppText variant="caption" tone="secondary">
-              Escolha o dia em que começa seu período de controle. O ciclo não depende do
-              recebimento do salário.
+              Escolha o dia em que começa seu período de controle.
             </AppText>
             {currentCycle ? (
               <AppText
@@ -364,12 +343,28 @@ export default function SettingsScreen() {
               onChange={setSalaryAuto}
               disabled={busy}
             />
-            <AccountChoice
+            <Choice
+              key={choiceKey}
+              optional
+              onPendingChange={setPendingAccount}
+              onCreate={async (name) => {
+                if (busyRef.current) return;
+                busyRef.current = true;
+                setBusy(true);
+                try {
+                  const item = await accountRepo.create(name);
+                  setAccounts((prev) => [...prev, item]);
+                  setSalaryAccount(item.id);
+                } finally {
+                  busyRef.current = false;
+                  setBusy(false);
+                }
+              }}
               label="Conta de recebimento"
-              accounts={accounts}
+              items={accounts}
               value={salaryAccount}
               onChange={setSalaryAccount}
-              disabled={busy || accountError}
+              busy={busy || accountError}
             />
             {accountError ? (
               <AppText tone="error" variant="caption">
@@ -388,7 +383,7 @@ export default function SettingsScreen() {
                 title="Salvar"
                 accessibilityLabel="Salvar salário"
                 onPress={saveSalary}
-                disabled={busy}
+                disabled={busy || pendingAccount || accountError}
               />
             ) : null}
             {message?.section === 'salary' ? (
@@ -399,9 +394,6 @@ export default function SettingsScreen() {
           </AppCard>
           <AppCard style={styles.card}>
             <AppText variant="heading">Automações</AppText>
-            <AppText variant="caption" tone="secondary">
-              Os registros automáticos são locais e não movimentam contas bancárias.
-            </AppText>
             <Toggle
               label="Pagamento automático de faturas"
               value={automations.autoPayInvoices}
@@ -410,19 +402,13 @@ export default function SettingsScreen() {
             />
             {automations.autoPayInvoices && !snapshot.automations.autoPayInvoices ? (
               <AppText variant="caption" tone="secondary">
-                Inclui faturas vencidas dos cartões com automação ativa.
+                Inclui faturas vencidas de todos os cartões.
               </AppText>
             ) : null}
             <Toggle
               label="Considerar gastos fixos na virada do ciclo"
               value={automations.reserveFixedExpenses}
               onChange={(v) => setAutomations((old) => ({ ...old, reserveFixedExpenses: v }))}
-              disabled={busy}
-            />
-            <Toggle
-              label="Registro automático de pagamentos de gastos fixos"
-              value={automations.autoPayFixedExpenses}
-              onChange={(v) => setAutomations((old) => ({ ...old, autoPayFixedExpenses: v }))}
               disabled={busy}
             />
             {automationsChanged ? (
@@ -467,13 +453,14 @@ export default function SettingsScreen() {
         <AppText variant="heading">Gerenciamento</AppText>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Saldo inicial e entradas"
+          accessibilityLabel="Entradas de dinheiro"
           disabled={busy}
           accessibilityState={{ disabled: busy }}
           onPress={() => router.push('/entradas')}
           style={styles.link}
         >
-          <AppText style={styles.toggleLabel}>Saldo inicial e entradas</AppText>
+          <Ionicons name="wallet-outline" size={20} color={colors.accent} />
+          <AppText style={styles.toggleLabel}>Entradas de dinheiro</AppText>
           <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
         </Pressable>
         <Pressable
@@ -482,6 +469,7 @@ export default function SettingsScreen() {
           onPress={() => router.push('/categorias')}
           style={styles.link}
         >
+          <Ionicons name="pricetags-outline" size={20} color={colors.accent} />
           <AppText style={styles.toggleLabel}>Gerenciar categorias</AppText>
           <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
         </Pressable>
@@ -491,6 +479,7 @@ export default function SettingsScreen() {
           onPress={() => router.push('/contas')}
           style={styles.link}
         >
+          <Ionicons name="business-outline" size={20} color={colors.accent} />
           <AppText style={styles.toggleLabel}>Contas e bancos</AppText>
           <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
         </Pressable>
@@ -500,16 +489,8 @@ export default function SettingsScreen() {
           onPress={() => router.push('/cartoes')}
           style={styles.link}
         >
+          <Ionicons name="card-outline" size={20} color={colors.accent} />
           <AppText style={styles.toggleLabel}>Cartões de crédito</AppText>
-          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Modelos de gastos rápidos"
-          onPress={() => router.push('/gastos-rapidos')}
-          style={styles.link}
-        >
-          <AppText style={styles.toggleLabel}>Modelos de gastos rápidos</AppText>
           <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
         </Pressable>
       </AppCard>
@@ -523,6 +504,7 @@ export default function SettingsScreen() {
           onPress={() => router.push('/backup')}
           style={styles.link}
         >
+          <Ionicons name="cloud-upload-outline" size={20} color={colors.accent} />
           <AppText style={styles.toggleLabel}>Exportar backup TXT</AppText>
           <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
         </Pressable>
@@ -535,6 +517,7 @@ export default function SettingsScreen() {
           onPress={() => router.push('/restaurar-backup')}
           style={styles.link}
         >
+          <Ionicons name="refresh-circle-outline" size={20} color={colors.accent} />
           <AppText style={styles.toggleLabel}>Restaurar backup TXT</AppText>
           <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
         </Pressable>
@@ -585,12 +568,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: colors.text,
     backgroundColor: colors.surface,
-  },
-  toggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: dimensions.minimumTouchTarget,
   },
   toggleLabel: { flex: 1 },
   about: { alignItems: 'center', gap: spacing.md },

@@ -73,3 +73,17 @@ export function filterPortfolio(contributions: readonly Contribution[], filter: 
     )
     .sort((a, b) => newestFirst(a.expense, b.expense));
 }
+
+// Movements are newest first. A single pass skips gaps without reversing the list.
+export function investmentNeighbors(
+  movements: readonly InvestmentMovement[],
+  cycle: FinancialCycle | null,
+) {
+  let next: string | null = null;
+  if (cycle)
+    for (const item of movements) {
+      if (item.date < cycle.start) return { previous: item.date, next };
+      if (item.date >= cycle.endExclusive) next = item.date;
+    }
+  return { previous: null, next };
+}

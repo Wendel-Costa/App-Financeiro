@@ -1,3 +1,4 @@
+import { cycleNeighbors } from '../../financial-cycles/infrastructure/cycle-navigation';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -7,7 +8,7 @@ import {
   automationFailure,
   getAutomationService,
 } from '../../automations/infrastructure/financial-automation-service';
-import { addDays, formatDateBR, todayLocal } from '../../../core/dates/dates';
+import { formatDateBR, todayLocal } from '../../../core/dates/dates';
 import { formatBRL } from '../../../core/money/money';
 import { AppCard, AppText, ScreenContainer } from '../../../shared/components';
 import { CompactAction } from '../../../shared/components/CompactAction';
@@ -45,7 +46,11 @@ function sources(session: ReturnType<typeof useDatabase>) {
     payments: new InvoicePaymentRepository(session),
   };
 }
-async function read(data: ReturnType<typeof sources>, anchor: string | null) {
+async function read(
+  session: ReturnType<typeof useDatabase>,
+  data: ReturnType<typeof sources>,
+  anchor: string | null,
+) {
   const today = todayLocal();
   const settings = await data.settings.load();
   if (!settings.cycleRules.length) return null;
@@ -53,6 +58,7 @@ async function read(data: ReturnType<typeof sources>, anchor: string | null) {
   const cycle = resolveFinancialCycle(target, settings.cycleRules);
   const future = cycle.start > today;
   const recurring = await data.fixed.list(true);
+  const neighbors = await cycleNeighbors(session, 'fixed', cycle, today, recurring);
   const monthly = summarizeRecurring(
     recurring,
     today,
@@ -60,10 +66,10 @@ async function read(data: ReturnType<typeof sources>, anchor: string | null) {
   );
   if (future) {
     const preview = await data.occurrences.previewForCycle(target, today);
-    return { today, recurring, monthly, cycle, future: true as const, preview };
+    return { neighbors, today, recurring, monthly, cycle, future: true as const, preview };
   }
   const actual = await data.occurrences.listForCycle(target, today, false);
-  return { today, recurring, monthly, cycle, future: false as const, actual };
+  return { neighbors, today, recurring, monthly, cycle, future: false as const, actual };
 }
 
 export default function FixedExpensesScreen() {
@@ -78,6 +84,27 @@ export default function FixedExpensesScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [warning, setWarning] = useState('');
+  const paying = useRef(false);
+  const [posting, setPosting] = useState(false);
+  const [paymentError, setPaymentError] = useState('');
+  async function pay(item: { id: number; version: number }) {
+    if (paying.current) return;
+    paying.current = true;
+    setPosting(true);
+    setPaymentError('');
+    try {
+      const today = todayLocal();
+      await repos.occurrences.pay({ id: item.id, version: item.version }, today, today);
+    } catch (err) {
+      setPaymentError(
+        err instanceof Error ? err.message : 'Não foi possível pagar. Atualize e tente novamente.',
+      );
+    } finally {
+      refresh.current?.();
+      paying.current = false;
+      setPosting(false);
+    }
+  }
   const refresh = useRef<(() => void) | null>(null);
   useFocusEffect(
     useCallback(() => {
@@ -97,8 +124,17 @@ export default function FixedExpensesScreen() {
               : automation.latest;
           const message = automationFailure(report);
           if (!active || request !== sequence) return;
-          const result = await read(repos, anchor);
+          const result = await read(session, repos, anchor);
           if (active && request === sequence) {
+            if (
+              result &&
+              !result.future &&
+              !result.neighbors.present &&
+              result.neighbors.previous
+            ) {
+              setAnchor(result.neighbors.previous);
+              return;
+            }
             setSnapshot(result);
             setWarning(message);
           }
@@ -127,7 +163,7 @@ export default function FixedExpensesScreen() {
         unsubscribe();
         unsubscribeAutomation();
       };
-    }, [repos, anchor, automation]),
+    }, [repos, anchor, automation, session]),
   );
   function move(target: string | null) {
     setLoading(true);
@@ -186,8 +222,8 @@ export default function FixedExpensesScreen() {
               <CompactAction
                 title="‹"
                 accessibilityLabel="Ciclo anterior"
-                disabled={snapshot.cycle.start === '0001-01-01'}
-                onPress={() => move(addDays(snapshot.cycle.start, -1))}
+                disabled={!snapshot.neighbors.previous}
+                onPress={() => move(snapshot.neighbors.previous)}
               />
               <View style={styles.grow}>
                 <AppText variant="label" style={styles.center}>
@@ -201,8 +237,8 @@ export default function FixedExpensesScreen() {
               <CompactAction
                 title="›"
                 accessibilityLabel="Próximo ciclo"
-                disabled={snapshot.cycle.referenceMonth.year >= 9999}
-                onPress={() => move(snapshot.cycle.endExclusive)}
+                disabled={!snapshot.neighbors.next}
+                onPress={() => move(snapshot.neighbors.next)}
               />
             </View>
             {snapshot.today < snapshot.cycle.start ||
@@ -236,14 +272,14 @@ export default function FixedExpensesScreen() {
           </AppCard>
           <AppCard style={styles.group}>
             <AppText variant="caption" tone="secondary">
-              Total mensal vigente hoje · {snapshot.monthly.count} ativas
+              Total vigente · {snapshot.monthly.count} ativas
             </AppText>
             <AppText variant="title">{formatBRL(snapshot.monthly.monthlyCents)}</AppText>
             <AppText variant="caption" tone="secondary">
               {snapshot.monthly.salaryPercent === null
                 ? 'Salário não configurado'
                 : snapshot.monthly.salaryPercent.toFixed(1).replace('.', ',') +
-                  '% do salário previsto vigente'}
+                  '% do salário previsto'}
             </AppText>
           </AppCard>
           <AppCard style={styles.group}>
@@ -281,27 +317,46 @@ export default function FixedExpensesScreen() {
                 {visible.length === 0 ? (
                   <AppText tone="secondary">Nenhuma cobrança neste filtro.</AppText>
                 ) : null}
+                {paymentError ? (
+                  <AppText tone="error" accessibilityLiveRegion="polite">
+                    {paymentError}
+                  </AppText>
+                ) : null}
                 {visible.map((item) => {
                   const status = occurrenceStatus(item, snapshot.today);
                   return (
-                    <FixedRow
-                      key={item.id}
-                      name={item.name}
-                      amount={item.amountCents}
-                      label={'Cobrança de ' + item.name}
-                      detail={
-                        formatDateBR(item.dueDate) +
-                        ' · ' +
-                        stateLabels[status] +
-                        ' · ' +
-                        PAYMENT_LABELS[item.paymentMethod]
-                      }
-                      warning={item.warning}
-                      overdue={status === 'overdue'}
-                      onPress={() =>
-                        router.push({ pathname: '/fixo-cobranca', params: { id: String(item.id) } })
-                      }
-                    />
+                    <View key={item.id}>
+                      <FixedRow
+                        name={item.name}
+                        amount={item.amountCents}
+                        label={'Cobrança de ' + item.name}
+                        detail={
+                          formatDateBR(item.dueDate) +
+                          ' · ' +
+                          stateLabels[status] +
+                          ' · ' +
+                          PAYMENT_LABELS[item.paymentMethod]
+                        }
+                        warning={item.warning}
+                        overdue={status === 'overdue'}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/fixo-cobranca',
+                            params: { id: String(item.id) },
+                          })
+                        }
+                      />
+                      {item.state === 'pending' ? (
+                        <CompactAction
+                          title="Pagar"
+                          accessibilityLabel={'Pagar ' + item.name}
+                          disabled={posting}
+                          accent
+                          filled
+                          onPress={() => void pay(item)}
+                        />
+                      ) : null}
+                    </View>
                   );
                 })}
               </>

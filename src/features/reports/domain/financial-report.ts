@@ -131,7 +131,7 @@ export function summarizeReport(
   const rows = [...movements].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
   let cursor = 0;
   let previous = cash.carryover.previousBalanceCents;
-  const series = buckets.map((bucket) => {
+  const series = buckets.flatMap((bucket) => {
     const list: FinancialMovement[] = [];
     while (cursor < rows.length) {
       const row = rows[cursor];
@@ -161,7 +161,8 @@ export function summarizeReport(
       tracked.outflowsCents,
     );
     previous = position.closingCashCents;
-    return { ...bucket, flows, cash: toReportCash(bucket, opening, position) };
+    if (bucket.cycle && !list.length && source.kind !== 'opening') return [];
+    return [{ ...bucket, flows, cash: toReportCash(bucket, opening, position) }];
   });
   if (cursor !== rows.length || previous !== cash.carryover.closingCashCents)
     throw new Error('A série não corresponde ao período financeiro.');

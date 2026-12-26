@@ -1,3 +1,4 @@
+import { DateField } from '../../expenses/presentation/ExpenseForm';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, View } from 'react-native';
@@ -216,9 +217,6 @@ export default function FixedOccurrenceScreen() {
           <AppText variant="title">{item.name}</AppText>
           <AppText variant="title">{formatBRL(item.amountCents)}</AppText>
           <AppText variant="label">{labels[occurrenceStatus(item, todayLocal())]}</AppText>
-          <AppText>
-            Competência: {item.month.slice(5)}/{item.month.slice(0, 4)}
-          </AppText>
           <AppText>Vencimento: {formatDateBR(item.dueDate)}</AppText>
           <AppText>
             {data.category ?? 'Categoria indisponível'} · {PAYMENT_LABELS[item.paymentMethod]}
@@ -260,16 +258,12 @@ export default function FixedOccurrenceScreen() {
                     ? 'Corrigir registro'
                     : 'Ajustar esta cobrança'}
               </AppText>
-              <FixedField
-                label={
-                  mode === 'adjust'
-                    ? 'Novo vencimento (DD/MM/AAAA)'
-                    : 'Data do registro (DD/MM/AAAA)'
-                }
+              <DateField
+                label={mode === 'adjust' ? 'Novo vencimento' : 'Data do registro'}
+                busy={disabled}
+                allowFuture={mode === 'adjust'}
                 value={date}
-                onChangeText={setDate}
-                editable={!disabled}
-                maxLength={10}
+                onChange={setDate}
               />
               {mode !== 'pay' ? (
                 <FixedField

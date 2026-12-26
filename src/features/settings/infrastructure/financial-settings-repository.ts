@@ -58,11 +58,17 @@ export async function readAutomations(db: DatabaseReader): Promise<AutomationPre
     'SELECT value FROM settings WHERE key = ?',
     AUTOMATIONS_KEY,
   );
-  if (!row) return { ...DEFAULT_AUTOMATIONS };
-  const value: AutomationPreferences = JSON.parse(row.value);
+  const value: AutomationPreferences = row ? JSON.parse(row.value) : { ...DEFAULT_AUTOMATIONS };
   validateAutomations(value);
+  // A C38 card with an explicit opt-out must not be charged silently on upgrade.
+  // A global opt-in normalizes these legacy flags in the same transaction.
+  const legacyManual =
+    value.autoPayInvoices &&
+    (await db.getFirstAsync<{ id: string }>(
+      'SELECT id FROM credit_cards WHERE auto_pay=0 LIMIT 1',
+    ));
   return {
-    autoPayInvoices: value.autoPayInvoices,
+    autoPayInvoices: value.autoPayInvoices && !legacyManual,
     reserveFixedExpenses: value.reserveFixedExpenses,
     autoPayFixedExpenses: value.autoPayFixedExpenses,
   };
@@ -136,6 +142,9 @@ export class FinancialSettingsRepository {
       autoPayFixedExpenses: input.autoPayFixedExpenses,
     };
     return this.session.transaction(async (db) => {
+      if (value.autoPayInvoices) {
+        await db.runAsync('UPDATE credit_cards SET auto_pay=1 WHERE auto_pay=0');
+      }
       // Do not interpret existing unpaid bills as paid when automatic recording is enabled.
       if (value.autoPayFixedExpenses && !(await readAutomations(db)).autoPayFixedExpenses) {
         await db.runAsync(

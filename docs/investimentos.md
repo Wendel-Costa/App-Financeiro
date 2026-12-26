@@ -2,8 +2,7 @@
 
 Um aporte é uma única movimentação de `expenses` com `kind='investment'`.
 Não existe uma cópia paralela do gasto. Tanto Gastos quanto Investimentos abrem
-o mesmo formulário e chamam `InvestmentRepository.contribute`. O nome, a data,
-a categoria, o valor e a forma de pagamento usam as validações de Gastos.
+o mesmo formulário. Desde o C39, `InvestmentRepository.contributeCash` recebe um novo aporte à vista com conta opcional e resolve a categoria Investimentos dentro da transação. A categoria é criada se estiver ausente. Se estiver arquivada, o app pede a reativação. A edição preserva os vínculos existentes, inclusive os de crédito. Os totais alocados e livres ficam em Metas.
 Aportes à vista reduzem o caixa; no crédito, a compra consome limite e integra
 a fatura. O caixa é reduzido somente quando a fatura é quitada. O capital
 registrado passa a existir na data do aporte, independentemente da quitação.

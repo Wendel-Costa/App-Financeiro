@@ -93,6 +93,7 @@ export default function TabLayout() {
         name="investimentos"
         options={{
           title: 'Investimentos',
+          tabBarLabel: 'Investir',
           tabBarAccessibilityLabel: 'Investimentos',
           tabBarButtonTestID: 'tab-investimentos',
           tabBarIcon: ({ size, focused }) => (

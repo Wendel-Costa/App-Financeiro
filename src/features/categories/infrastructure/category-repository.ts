@@ -1,4 +1,8 @@
-import type { DatabaseReader, DatabaseSession } from '../../../core/database/database';
+import type {
+  DatabaseReader,
+  DatabaseSession,
+  TransactionConnection,
+} from '../../../core/database/database';
 import { normalizeCategoryName, type Category } from '../domain/category';
 
 type CategoryRow = { id: string; name: string; archived: number };
@@ -24,6 +28,31 @@ async function checkUnique(db: DatabaseReader, key: string, exceptId?: string): 
   }
 }
 
+async function insertCategory(db: TransactionConnection, input: string) {
+  const { name, key } = normalizeCategoryName(input);
+  await checkUnique(db, key);
+  // UUID v4 from SQLite's random bytes; no new native dependency.
+  const generated = await db.getFirstAsync<{ id: string }>(`SELECT lower(
+        hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)),2) ||
+        '-' || substr('89ab', (random() & 3) + 1, 1) || substr(hex(randomblob(2)),2) || '-' || hex(randomblob(6))
+      ) AS id`);
+  if (!generated) throw new Error('Não foi possível gerar o identificador.');
+  await db.runAsync(
+    'INSERT INTO categories (id, name, name_key) VALUES (?, ?, ?)',
+    generated.id,
+    name,
+    key,
+  );
+  return requireCategory(db, generated.id);
+}
+export async function investmentCategory(db: TransactionConnection) {
+  const name = 'Investimentos';
+  const { key } = normalizeCategoryName(name);
+  const row = await db.getFirstAsync<CategoryRow>(SELECT + ' WHERE name_key=?', key);
+  if (row?.archived)
+    throw new Error('Reative a categoria Investimentos em Configurações para registrar o aporte.');
+  return row ? toCategory(row) : insertCategory(db, name);
+}
 export class CategoryRepository {
   constructor(private readonly session: DatabaseSession) {}
 
@@ -38,21 +67,7 @@ export class CategoryRepository {
 
   create(input: string): Promise<Category> {
     return this.session.transaction(async (db) => {
-      const { name, key } = normalizeCategoryName(input);
-      await checkUnique(db, key);
-      // UUID v4 from SQLite's random bytes; no new native dependency.
-      const generated = await db.getFirstAsync<{ id: string }>(`SELECT lower(
-        hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)),2) ||
-        '-' || substr('89ab', (random() & 3) + 1, 1) || substr(hex(randomblob(2)),2) || '-' || hex(randomblob(6))
-      ) AS id`);
-      if (!generated) throw new Error('Não foi possível gerar o identificador.');
-      await db.runAsync(
-        'INSERT INTO categories (id, name, name_key) VALUES (?, ?, ?)',
-        generated.id,
-        name,
-        key,
-      );
-      return requireCategory(db, generated.id);
+      return insertCategory(db, input);
     });
   }
 

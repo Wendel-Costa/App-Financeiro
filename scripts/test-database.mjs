@@ -1,3 +1,4 @@
+import { cycleNeighbors } from '../build/database-tests/features/financial-cycles/infrastructure/cycle-navigation.js';
 import { FirstAccessRepository } from '../build/database-tests/features/first-access/infrastructure/first-access-repository.js';
 import {
   prepareRestore,
@@ -2062,8 +2063,8 @@ for (const reserve of [false, true])
   for (const auto of [false, true]) {
     test(`C23 independência entre reserva ${reserve} e automação ${auto}`, async (t) => {
       const { occurrences, fixed, options, cycle } = await occurrenceFixture(t);
-      await options(reserve, auto);
-      await fixed.create({ ...monthly, autoPay: true }, '2027-01-20');
+      await options(reserve, !auto);
+      await fixed.create({ ...monthly, autoPay: auto }, '2027-01-20');
       await fixed.create({ ...monthly, name: 'Manual' }, '2027-01-20');
       const before = await occurrences.reconcile('2027-02-04');
       assert.equal(before.posted, 0);
@@ -2311,8 +2312,11 @@ test('C23 conta arquivada impede baixa automática e não impede os demais regis
 });
 
 test('C23 ativar a automação não inventa pagamentos para vencimentos anteriores', async (t) => {
-  const { settings, fixed, occurrences, cycle } = await occurrenceFixture(t);
-  await fixed.create({ ...monthly, autoPay: true }, '2027-01-20');
+  const { db, settings, fixed, occurrences, cycle } = await occurrenceFixture(t);
+  const old = await fixed.create({ ...monthly, autoPay: true }, '2027-01-20');
+  // Snapshot from C38, before per-recurring-expense start dates.
+  await db.runAsync('DELETE FROM settings WHERE key=?', 'fixed_auto_since:' + old.id);
+  assert.equal((await fixed.get(old.id)).autoPay, false);
   const prefs = { reserveFixedExpenses: true, autoPayFixedExpenses: true, autoPayInvoices: false };
   await settings.saveAutomations(prefs, '2027-02-06');
   await settings.saveAutomations({ ...prefs, reserveFixedExpenses: false }, '2027-03-09');
@@ -4930,4 +4934,83 @@ test('C38 retorno após restauração distingue backup configurado e backup inic
     async () => {},
   );
   assert.equal(await first.needsWelcome(), false);
+});
+
+test('C39 navegação pula meses vazios, ignora cancelados e inclui abertura em relatórios', async (t) => {
+  const { session, repo } = await expenseFixture(t);
+  const today = '2027-09-25';
+  const income = new IncomeRepository(session);
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 0 }, today);
+  await repo.create({ ...sampleExpense, date: '2027-03-21' }, today);
+  const cancelled = await repo.create({ ...sampleExpense, date: '2027-07-22' }, today);
+  await repo.cancel(cancelled.id);
+  await repo.create({ ...sampleExpense, date: today }, today);
+  const cycle = (await repo.listForCycle('2027-03-21')).cycle;
+  const nav = await cycleNeighbors(session, 'report', cycle, today);
+  assert.deepEqual({ ...nav }, { previous: '2027-01-20', next: today, present: 1 });
+  assert.equal((await cycleNeighbors(session, 'expenses', cycle, today)).previous, null);
+  const report = await new FinancialReportRepository(session).forPeriod(
+    '2027-01-20',
+    today,
+    today,
+    'cycle',
+  );
+  assert.deepEqual(
+    report.series.map((s) => s.from),
+    ['2027-01-20', '2027-03-20', '2027-09-20'],
+  );
+  assert.equal(report.series.at(-1).cash.closingCents, report.cash.closingCents);
+});
+test('C39 previsão salta até o primeiro vencimento e não cria cobranças', async (t) => {
+  const { session, repo, fixed, db } = await occurrenceFixture(t);
+  const today = '2027-02-20';
+  const cycle = (await repo.listForCycle(today)).cycle;
+  const rec = await fixed.create(
+    { ...monthly, startDate: '2027-08-22', endDate: '2027-09-06' },
+    today,
+  );
+  assert.equal((await cycleNeighbors(session, 'fixed', cycle, today, [rec])).next, '2027-09-05');
+  assert.equal(await count(db, 'fixed_expense_occurrences'), 0);
+});
+test('C39 aporte simplificado cria categoria na mesma transação e lança uma única saída', async (t) => {
+  const { session, db } = await expenseFixture(t);
+  const investments = new InvestmentRepository(session);
+  const draft = {
+    name: 'Aplicação',
+    date: '21/03/2027',
+    amount: '88,90',
+    accountId: null,
+    paymentMethod: null,
+    categoryId: null,
+    description: '',
+  };
+  const today = '2027-04-01';
+  const before = await count(db, 'categories');
+  await assert.rejects(investments.contributeCash({ ...draft, amount: '0' }, today));
+  assert.equal(await count(db, 'categories'), before);
+  const first = await investments.contributeCash(draft, today);
+  assert.equal(first.paymentMethod, 'cash');
+  assert.equal(first.amountCents, 8890);
+  assert.equal(first.kind, 'investment');
+  assert.equal(await count(db, 'expenses'), 1);
+  const second = await investments.contributeCash(draft, today);
+  assert.equal(first.categoryId, second.categoryId);
+});
+test('C39 ativar faturas em configurações inclui cartões antigos sem duplicação', async (t) => {
+  const { session, payments } = await paymentFixture(t, false);
+  const settings = new FinancialSettingsRepository(session);
+  const prefs = (await settings.load()).automations;
+  assert.equal(prefs.autoPayInvoices, false);
+  await settings.saveAutomations({ ...prefs, autoPayInvoices: true });
+  assert.equal(await payments.reconcile('2027-01-25'), 1);
+  assert.equal(await payments.reconcile('2027-01-25'), 0);
+});
+test('C39 fixo automático não paga meses vencidos antes do cadastro', async (t) => {
+  const { fixed, occurrences } = await occurrenceFixture(t);
+  await fixed.create({ ...monthly, autoPay: true }, '2027-02-09');
+  assert.equal((await occurrences.reconcile('2027-03-05')).posted, 1);
+  assert.equal(
+    (await occurrences.listForCycle('2027-02-05', '2027-03-05')).items[0].state,
+    'pending',
+  );
 });

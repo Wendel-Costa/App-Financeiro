@@ -1,6 +1,7 @@
+import { Toggle } from '../../../shared/components/AutomationToggle';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Switch, View } from 'react-native';
+import { ActivityIndicator, Alert, View } from 'react-native';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
 import { todayLocal } from '../../../core/dates/dates';
 import { AppCard, AppText, ScreenContainer } from '../../../shared/components';
@@ -16,7 +17,7 @@ import type { CreditCard } from '../../credit-cards/domain/credit-card';
 import { CreditCardRepository } from '../../credit-cards/infrastructure/credit-card-repository';
 import { PAYMENT_LABELS, PAYMENT_METHODS } from '../../expenses/domain/expense';
 import { formatExpenseAmount } from '../../expenses/domain/expense-form';
-import { Choice } from '../../expenses/presentation/ExpenseForm';
+import { Choice, DateField } from '../../expenses/presentation/ExpenseForm';
 import { CycleRuleRepository } from '../../financial-cycles/infrastructure/cycle-rule-repository';
 import {
   draftFromFixed,
@@ -333,20 +334,27 @@ export default function FixedEditorScreen() {
               editable={!disabled}
               onChangeText={(billingDay) => update({ billingDay })}
             />
-            <FixedField
-              label="Início (DD/MM/AAAA)"
+            <DateField
+              label="Início"
               value={draft.startDate}
-              editable={!disabled}
-              maxLength={10}
-              onChangeText={(startDate) => update({ startDate })}
+              busy={disabled}
+              allowFuture
+              onChange={(startDate) => update({ startDate })}
             />
-            <FixedField
-              label="Término (opcional, DD/MM/AAAA)"
+            <DateField
+              label="Término (opcional)"
               value={draft.endDate}
-              editable={!disabled}
-              maxLength={10}
-              onChangeText={(endDate) => update({ endDate })}
+              busy={disabled}
+              allowFuture
+              onChange={(endDate) => update({ endDate })}
             />
+            {draft.endDate ? (
+              <CompactAction
+                title="Limpar término"
+                disabled={disabled}
+                onPress={() => update({ endDate: '' })}
+              />
+            ) : null}
             <FixedField
               label="Observações (opcional)"
               value={draft.notes}
@@ -368,21 +376,12 @@ export default function FixedEditorScreen() {
                 setMenu(null);
               }}
             />
-            <View style={styles.split}>
-              <AppText variant="label" style={styles.grow}>
-                Registro automático
-              </AppText>
-              <Switch
-                accessibilityLabel="Registro automático"
-                value={draft.autoPay}
-                disabled={disabled}
-                onValueChange={(autoPay) => update({ autoPay })}
-                trackColor={{ true: colors.primary }}
-              />
-            </View>
-            <AppText variant="caption" tone="secondary">
-              Depende também da configuração global. Apenas registro local.
-            </AppText>
+            <Toggle
+              label="Registro automático"
+              value={draft.autoPay}
+              disabled={disabled}
+              onChange={(autoPay) => update({ autoPay })}
+            />
             {error ? (
               <>
                 <AppText tone="error" accessibilityLiveRegion="polite">

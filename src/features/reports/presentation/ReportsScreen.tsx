@@ -1,8 +1,13 @@
+import {
+  cycleNeighbors,
+  type Neighbors,
+} from '../../financial-cycles/infrastructure/cycle-navigation';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { NativeDateField } from '../../../shared/components/NativeDateField';
+import { Platform, ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
-import { addDays, formatDateBR, isFinancialDate, todayLocal } from '../../../core/dates/dates';
+import { formatDateBR, isFinancialDate, todayLocal } from '../../../core/dates/dates';
 import { AppCard, AppText, ScreenContainer } from '../../../shared/components';
 import { CompactAction } from '../../../shared/components/CompactAction';
 import { colors, dimensions, radius, spacing, typography } from '../../../theme';
@@ -27,7 +32,13 @@ type CycleQuery = { mode: 'cycle'; anchor: string | null; grouping: ReportGroupi
 type PeriodQuery = { mode: 'period'; from: string; through: string; grouping: ReportGrouping };
 type Query = CycleQuery | PeriodQuery;
 type Gate = { today: string; retry: number };
-type Result = { query: Query; gate: Gate; report: FinancialReport | null; error: string };
+type Result = {
+  neighbors?: Neighbors | null;
+  query: Query;
+  gate: Gate;
+  report: FinancialReport | null;
+  error: string;
+};
 const GROUPS: { value: ReportGrouping; label: string }[] = [
   { value: 'day', label: 'Dias' },
   { value: 'month', label: 'Meses' },
@@ -71,6 +82,8 @@ function DateField({
   value: string;
   onChange: (value: string) => void;
 }) {
+  if (Platform.OS === 'android')
+    return <NativeDateField label={label} value={value} onChange={onChange} />;
   return (
     <View style={styles.field}>
       <AppText variant="label">{label}</AppText>
@@ -164,7 +177,20 @@ export default function ReportsScreen() {
             query.mode === 'cycle'
               ? await repository.forCycle(query.anchor ?? gate.today, gate.today, query.grouping)
               : await repository.forPeriod(query.from, query.through, gate.today, query.grouping);
-          if (active) setResult({ query, gate, report, error: '' });
+          const neighbors = report?.period.cycle
+            ? await cycleNeighbors(session, 'report', report.period.cycle, gate.today)
+            : null;
+          if (!active) return;
+          if (
+            query.mode === 'cycle' &&
+            neighbors &&
+            !neighbors.present &&
+            (neighbors.previous || neighbors.next)
+          ) {
+            setQuery({ ...query, anchor: neighbors.previous ?? neighbors.next });
+            return;
+          }
+          setResult({ query, gate, report, neighbors, error: '' });
         } catch (error) {
           if (active) setResult({ query, gate, report: null, error: queryError(error) });
         }
@@ -172,13 +198,14 @@ export default function ReportsScreen() {
       return () => {
         active = false;
       };
-    }, [repository, query, gate, retry]),
+    }, [repository, query, gate, retry, session]),
   );
 
   const loaded =
     result?.query === query && result.gate === gate && gate?.retry === retry ? result : null;
   const report = loaded?.report ?? null;
   const cycle = report?.period.cycle;
+  const neighbors = loaded?.neighbors;
   const closed = cycle && cycle.endExclusive <= report.period.today;
   const isDraft =
     query.mode === 'period' &&
@@ -238,8 +265,8 @@ export default function ReportsScreen() {
                 <CompactAction
                   title="‹"
                   accessibilityLabel="Ciclo anterior"
-                  disabled={cycle.start === '0001-01-01'}
-                  onPress={() => setQuery({ ...query, anchor: addDays(cycle.start, -1) })}
+                  disabled={!neighbors?.previous}
+                  onPress={() => setQuery({ ...query, anchor: neighbors?.previous ?? null })}
                 />
                 <View style={styles.grow}>
                   <AppText variant="label" style={styles.center}>
@@ -253,12 +280,12 @@ export default function ReportsScreen() {
                 <CompactAction
                   title="›"
                   accessibilityLabel="Próximo ciclo"
-                  disabled={!closed}
-                  onPress={() => setQuery({ ...query, anchor: cycle.endExclusive })}
+                  disabled={!neighbors?.next}
+                  onPress={() => setQuery({ ...query, anchor: neighbors?.next ?? null })}
                 />
               </View>
             ) : null}
-            {closed || (query.anchor !== null && !report) ? (
+            {(closed && neighbors?.next) || (query.anchor !== null && !report) ? (
               <CompactAction
                 title="Voltar ao ciclo atual"
                 accent

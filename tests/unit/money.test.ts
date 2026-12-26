@@ -1,4 +1,5 @@
 import {
+  maskBalance,
   MAX_CENTS,
   addCents,
   assertCents,
@@ -120,5 +121,16 @@ describe('Representação monetária', () => {
     for (const value of [0, 1, -1, 99, 100, -12345678, 123456789, MAX_CENTS, -MAX_CENTS]) {
       expect(parseBRL(formatBRL(value))).toBe(value);
     }
+  });
+});
+
+describe('C39 máscara bancária do saldo', () => {
+  it('formata dígitos, permite apagar e não arredonda valores acima do limite', () => {
+    expect(maskBalance('0,001')).toBe('0,01');
+    expect(maskBalance('1.234,5')).toBe('123,45');
+    expect(maskBalance('-R$ 1.234,56')).toBe('-1.234,56');
+    expect(maskBalance('')).toBe('');
+    expect(parseBRL(maskBalance(String(MAX_CENTS)))).toBe(MAX_CENTS);
+    expect(() => parseBRL(maskBalance('9007199254740992'))).toThrow();
   });
 });

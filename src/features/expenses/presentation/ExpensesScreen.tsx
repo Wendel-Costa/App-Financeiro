@@ -1,3 +1,7 @@
+import {
+  cycleNeighbors,
+  type Neighbors,
+} from '../../financial-cycles/infrastructure/cycle-navigation';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
@@ -5,7 +9,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from 'react-
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
 import { getAutomationService } from '../../automations/infrastructure/financial-automation-service';
-import { addDays, formatDateBR, todayLocal } from '../../../core/dates/dates';
+import { formatDateBR, todayLocal } from '../../../core/dates/dates';
 import { formatBRL } from '../../../core/money/money';
 import { AppCard, AppText } from '../../../shared/components';
 import { CompactAction } from '../../../shared/components/CompactAction';
@@ -33,7 +37,12 @@ import { InvestmentRepository } from '../../investments/infrastructure/investmen
 import { consumeSavedExpenseDate } from './expense-navigation';
 import { ExpenseFilters } from './ExpenseFilters';
 
-type Snapshot = { cycle: FinancialCycle; expenses: Expense[]; totalCents: number };
+type Snapshot = {
+  neighbors: Neighbors;
+  cycle: FinancialCycle;
+  expenses: Expense[];
+  totalCents: number;
+};
 export default function ExpensesScreen() {
   const router = useRouter();
   const session = useDatabase();
@@ -89,10 +98,17 @@ export default function ExpensesScreen() {
             templatesRepo.list(),
           ]);
           const result = rules.length ? await repo.listForCycle(anchor ?? todayLocal()) : null;
+          const neighbors = result
+            ? await cycleNeighbors(session, 'expenses', result.cycle, todayLocal())
+            : null;
           if (active && request === sequence) {
             setError('');
+            if (neighbors && !neighbors.present && (neighbors.previous || neighbors.next)) {
+              setAnchor(neighbors.previous ?? neighbors.next);
+              return;
+            }
             setConfigured(rules.length > 0);
-            setSnapshot(result);
+            setSnapshot(result && neighbors ? { ...result, neighbors } : null);
             setCategories(cats);
             setAccounts(accts);
             setModels(templates);
@@ -120,6 +136,7 @@ export default function ExpensesScreen() {
     }, [
       repo,
       cycleRepo,
+      session,
       categoryRepo,
       accountRepo,
       templatesRepo,
@@ -207,10 +224,10 @@ export default function ExpensesScreen() {
               <CompactAction
                 title="‹"
                 accessibilityLabel="Ciclo anterior"
-                disabled={quick.busy || snapshot.cycle.start === '0001-01-01'}
+                disabled={quick.busy || !snapshot.neighbors.previous}
                 onPress={() => {
                   setLoading(true);
-                  setAnchor(addDays(snapshot.cycle.start, -1));
+                  setAnchor(snapshot.neighbors.previous);
                 }}
               />
               <View style={styles.grow}>
@@ -225,10 +242,10 @@ export default function ExpensesScreen() {
               <CompactAction
                 title="›"
                 accessibilityLabel="Próximo ciclo"
-                disabled={quick.busy || snapshot.cycle.endExclusive > todayLocal()}
+                disabled={quick.busy || !snapshot.neighbors.next}
                 onPress={() => {
                   setLoading(true);
-                  setAnchor(snapshot.cycle.endExclusive);
+                  setAnchor(snapshot.neighbors.next);
                 }}
               />
             </View>
@@ -239,7 +256,8 @@ export default function ExpensesScreen() {
                 </AppText>
                 <AppText variant="title">{formatBRL(snapshot.totalCents)}</AppText>
               </View>
-              {anchor !== null &&
+              {snapshot.neighbors.next &&
+              anchor !== null &&
               (todayLocal() < snapshot.cycle.start ||
                 todayLocal() >= snapshot.cycle.endExclusive) ? (
                 <Pressable

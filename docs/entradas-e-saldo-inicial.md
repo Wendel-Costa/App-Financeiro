@@ -12,6 +12,8 @@ corretamente os valores anteriores à data de início; evite dupla contagem.
 
 ## Saldo inicial
 
+Em **Entradas de dinheiro**, o bloco permanece disponível para configurar a abertura. Depois de salvar, só aparece durante o ciclo que contém a data de início. O saldo continua no banco para transporte e recálculos. Se a data escolhida pertencer a um ciclo encerrado, o bloco some após a gravação. O Android abre o calendário nativo. Digite os centavos da direita para a esquerda e alterne o sinal pelo botão. Por exemplo, `123456` produz R$ 1.234,56.
+
 `opening_balance` tem uma única linha, com data inicial e saldo em dinheiro
 assinado, inclusive zero. A data fica fixa após confirmação; o valor pode ser
 corrigido. Não é uma receita, não cria entrada de salário e não representa

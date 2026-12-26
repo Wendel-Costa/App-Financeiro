@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { NativeDateField } from '../../../shared/components/NativeDateField';
+import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import {
   daysInMonth,
   formatDateBR,
@@ -157,6 +158,16 @@ export function DateField({
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(() => getDateParts(todayLocal()));
   const today = todayLocal();
+  if (Platform.OS === 'android')
+    return (
+      <NativeDateField
+        label={label}
+        value={value.split('/').reverse().join('-')}
+        onChange={(iso) => onChange(formatDateBR(iso))}
+        disabled={busy}
+        allowFuture={allowFuture}
+      />
+    );
   function toggle() {
     if (!open) {
       try {
@@ -277,6 +288,7 @@ export function DateField({
 type Props = {
   draft: ExpenseDraft;
   investment?: boolean;
+  simpleContribution?: boolean;
   onChange: (patch: Partial<ExpenseDraft>) => void;
   categories: readonly Category[];
   accounts: readonly Account[];
@@ -294,6 +306,7 @@ type Props = {
 export function ExpenseForm({
   draft,
   investment = false,
+  simpleContribution = false,
   onChange,
   categories,
   accounts,
@@ -348,49 +361,53 @@ export function ExpenseForm({
           style={styles.input}
         />
       </View>
-      <Choice
-        label="Categoria"
-        items={categories}
-        value={draft.categoryId}
-        onChange={(categoryId) => onChange({ categoryId })}
-        onCreate={onCreateCategory}
-        onPendingChange={onPendingCategory}
-        busy={busy}
-      />
-      <View style={styles.field}>
-        <AppText variant="label">Forma de pagamento</AppText>
-        <View style={styles.wrap}>
-          {PAYMENT_METHODS.map((method) => (
-            <Pressable
-              key={method}
-              accessibilityRole="button"
-              accessibilityState={{
-                selected: draft.paymentMethod === method,
-                disabled: busy,
-              }}
-              disabled={busy}
-              onPress={() =>
-                onChange(
-                  method === draft.paymentMethod
-                    ? {}
-                    : {
-                        paymentMethod: method,
-                        ...(method === 'credit'
-                          ? { accountId: null }
-                          : {
-                              cardId: undefined,
-                              ...(draft.paymentMethod === 'credit' ? { accountId: null } : {}),
-                            }),
-                      },
-                )
-              }
-              style={[styles.chip, draft.paymentMethod === method && styles.selected]}
-            >
-              <AppText variant="label">{PAYMENT_LABELS[method]}</AppText>
-            </Pressable>
-          ))}
-        </View>
-      </View>
+      {!simpleContribution ? (
+        <>
+          <Choice
+            label="Categoria"
+            items={categories}
+            value={draft.categoryId}
+            onChange={(categoryId) => onChange({ categoryId })}
+            onCreate={onCreateCategory}
+            onPendingChange={onPendingCategory}
+            busy={busy}
+          />
+          <View style={styles.field}>
+            <AppText variant="label">Forma de pagamento</AppText>
+            <View style={styles.wrap}>
+              {PAYMENT_METHODS.map((method) => (
+                <Pressable
+                  key={method}
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    selected: draft.paymentMethod === method,
+                    disabled: busy,
+                  }}
+                  disabled={busy}
+                  onPress={() =>
+                    onChange(
+                      method === draft.paymentMethod
+                        ? {}
+                        : {
+                            paymentMethod: method,
+                            ...(method === 'credit'
+                              ? { accountId: null }
+                              : {
+                                  cardId: undefined,
+                                  ...(draft.paymentMethod === 'credit' ? { accountId: null } : {}),
+                                }),
+                          },
+                    )
+                  }
+                  style={[styles.chip, draft.paymentMethod === method && styles.selected]}
+                >
+                  <AppText variant="label">{PAYMENT_LABELS[method]}</AppText>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        </>
+      ) : null}
       {draft.paymentMethod === 'credit' ? (
         <View style={styles.field}>
           <SelectMenu
@@ -436,7 +453,7 @@ export function ExpenseForm({
           onChange={(accountId) => onChange({ accountId })}
           onCreate={onCreateAccount}
           onPendingChange={onPendingAccount}
-          optional={draft.paymentMethod === 'cash'}
+          optional={simpleContribution || draft.paymentMethod === 'cash'}
           busy={busy}
         />
       )}

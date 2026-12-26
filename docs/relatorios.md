@@ -156,3 +156,9 @@ Erros de consulta permitem correção de filtro ou nova tentativa.
    inicial; navegar nas páginas da evolução e expandir categorias.
 6. Registrar ou editar um movimento em outra tela; voltar aos relatórios e
    verificar que a leitura é atualizada sem duplicar automações.
+
+## Navegação a partir do C39
+
+A consulta de vizinhos considera datas de entradas, despesas, aportes, resgates, quitações, abertura e vencimentos de fixos pendentes ou pagos. A navegação pula intervalos sem dados. Os gráficos por ciclo preservam o transporte de saldo, mas omitem trechos sem abertura ou movimento efetivo. Um saldo carregado sozinho não cria um ponto. Os gráficos diários e mensais continuam mostrando os intervalos completos.
+
+Gastos considera a lista fora do crédito. Investimentos usa aportes e resgates. Fixos também permite previsão futura com vencimentos, sem gravar pagamentos. As datas completas usam o calendário nativo do Android.

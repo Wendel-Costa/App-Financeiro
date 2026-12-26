@@ -1,3 +1,4 @@
+import { IncomeRepository } from '../../src/features/income/infrastructure/income-repository';
 import { FirstAccessRepository } from '../../src/features/first-access/infrastructure/first-access-repository';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { renderRouter, screen, testRouter } from 'expo-router/testing-library';
@@ -100,6 +101,18 @@ import { calculateFinancialSummary } from '../../src/features/financial-summary/
 import { calculateCycleCarryover } from '../../src/core/money/cycle-carryover';
 import { summarizeMovements } from '../../src/core/money/financial-movements';
 import { summarizeInvestments } from '../../src/features/investments/domain/investment';
+jest.mock('../../src/features/financial-cycles/infrastructure/cycle-navigation', () => ({
+  cycleNeighbors: async (
+    _db: unknown,
+    scope: string,
+    cycle: { start: string; endExclusive: string },
+    today: string,
+  ) => ({
+    previous: jest.requireActual('../../src/core/dates/dates').addDays(cycle.start, -1),
+    next: scope === 'fixed' || cycle.endExclusive <= today ? cycle.endExclusive : null,
+    present: 1,
+  }),
+}));
 
 jest.mock(
   '../../src/features/financial-summary/infrastructure/financial-summary-repository',
@@ -1805,7 +1818,7 @@ describe('C25 — aporte e resgate pela interface', () => {
       mockInvestments(false);
       const aporte = investmentExample();
       const contribute = jest
-        .spyOn(InvestmentRepository.prototype, 'contribute')
+        .spyOn(InvestmentRepository.prototype, 'contributeCash')
         .mockResolvedValue(aporte);
       const regular = jest.spyOn(ExpenseRepository.prototype, 'create');
       await renderRouter(routes, { initialUrl: path });
@@ -1813,20 +1826,14 @@ describe('C25 — aporte e resgate pela interface', () => {
       expect(screen).toHavePathname('/gasto-formulario');
       await fireEvent.changeText(await screen.findByLabelText('Nome do aporte'), aporte.name);
       await fireEvent.changeText(screen.getByLabelText('Valor (R$)'), '1000,00');
-      await fireEvent.press(screen.getByRole('button', { name: 'Categoria' }));
-      await fireEvent.press(screen.getByRole('button', { name: expenseCategory.name }));
-      await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
-      expect(await screen.findByText('Selecione uma forma de pagamento.')).toBeOnTheScreen();
-      expect(contribute).not.toHaveBeenCalled();
-      await fireEvent.press(screen.getByRole('button', { name: 'Dinheiro' }));
+      expect(screen.queryByRole('button', { name: 'Categoria' })).toBeNull();
+      expect(screen.queryByText('Forma de pagamento')).toBeNull();
       await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
       await waitFor(() => expect(screen).toHavePathname(path));
       expect(contribute).toHaveBeenCalledWith(
         expect.objectContaining({
-          kind: 'investment',
           name: aporte.name,
-          amountCents: 100000,
-          paymentMethod: 'cash',
+          amount: '1000,00',
         }),
         todayLocal(),
       );
@@ -2346,14 +2353,16 @@ describe('C28 — alocação de capital nas metas', () => {
     expect(screen.getByText('Sem vínculo: R$ 100,00')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() => expect(screen).toHavePathname('/investimentos'));
-    expect(await screen.findByLabelText('Vinculado a metas: R$ 900,00')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Sem vínculo no aporte: R$ 100,00')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Capital líquido atual: R$ 1.000,00')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Capital líquido atual: R$ 1.000,00')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Vinculado a metas: R$ 900,00')).toBeNull();
+    expect(screen.queryByLabelText('Sem vínculo no aporte: R$ 100,00')).toBeNull();
     expect(replace).toHaveBeenCalledWith(data.contributionId, todayLocal(), data.token, [
       { goalId: goals[0]!.id, amountCents: 60000 },
       { goalId: goals[1]!.id, amountCents: 30000 },
     ]);
     await fireEvent.press(screen.getByRole('button', { name: 'Metas' }));
+    expect(await screen.findByLabelText('Vinculado a metas: R$ 900,00')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Sem vínculo: R$ 100,00')).toBeOnTheScreen();
     expect(await screen.findByText('100% · Concluída')).toBeOnTheScreen();
     expect(screen.getByText('60% · Em andamento')).toBeOnTheScreen();
     await fireEvent.press(
@@ -2544,24 +2553,29 @@ describe('C32 Home consolidada', () => {
     expect(screen.getAllByText(formatBRL(0)).length).toBeGreaterThan(0);
   });
 
-  it('navega para ciclo anterior, restringe dados históricos e volta ao atual', async () => {
+  it('C39 exibe somente o ciclo atual e soma saídas sem duplicar compras a crédito', async () => {
+    const data = homeFixture();
+    const day = todayLocal();
+    const flows = summarizeMovements([
+      { kind: 'cashConsumption', day, amountCents: 2000 },
+      { kind: 'creditConsumption', day, amountCents: 8000 },
+      { kind: 'invoicePayment', day, amountCents: 1500 },
+      { kind: 'cashContribution', day, amountCents: 800 },
+      { kind: 'salary', day, amountCents: 125000 },
+    ]);
     const load = jest
       .spyOn(FinancialSummaryRepository.prototype, 'dashboard')
-      .mockImplementation(async (_today, anchor) => homeFixture(anchor));
+      .mockResolvedValue({ ...data, flows });
     await renderRouter(routes);
-    expect(await screen.findByText('Disponível em dinheiro')).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Próximo ciclo' })).toBeDisabled();
-    await fireEvent.press(screen.getByRole('button', { name: 'Ciclo anterior' }));
-    expect(await screen.findByText('Caixa no fechamento')).toBeOnTheScreen();
-    expect(screen.queryByText('Capital líquido investido')).toBeNull();
-    expect(screen.queryByRole('button', { name: '+ Novo gasto' })).toBeNull();
-    expect(load).toHaveBeenLastCalledWith(todayLocal(), addDays(homeFixture().cycle.start, -1));
-    await fireEvent.press(screen.getByRole('button', { name: 'Voltar ao ciclo atual' }));
-    expect(await screen.findByText('Disponível em dinheiro')).toBeOnTheScreen();
-    expect(screen.getByText('Capital líquido investido')).toBeOnTheScreen();
+    expect(await screen.findByText('Total gasto')).toBeOnTheScreen();
+    expect(screen.getByText(formatBRL(3500))).toBeOnTheScreen();
+    expect(screen.getByText(formatBRL(800))).toBeOnTheScreen();
+    expect(screen.getByText(formatBRL(125000))).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Ciclo anterior' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Próximo ciclo' })).toBeNull();
+    expect(screen.queryByText('Patrimônio acompanhado')).toBeNull();
     expect(load).toHaveBeenLastCalledWith(todayLocal(), null);
   });
-
   it('recarrega após relatório de automação e oferece nova tentativa após falha', async () => {
     const load = jest
       .spyOn(FinancialSummaryRepository.prototype, 'dashboard')
@@ -2601,8 +2615,7 @@ describe('C32 Home consolidada', () => {
     expect(screen.getByText('Categoria teste 4')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Mostrar menos' }));
     expect(screen.queryByText('Categoria teste 4')).toBeNull();
-    await fireEvent.press(screen.getByRole('button', { name: 'Ver composição dos movimentos' }));
-    expect(screen.getByText('Consumo no crédito')).toBeOnTheScreen();
+    expect(screen.queryByText('Movimentos do ciclo')).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: '+ Novo gasto' }));
     await waitFor(() => expect(screen).toHavePathname('/gasto-formulario'));
   });
@@ -3050,10 +3063,8 @@ describe('Primeiro acesso e configurações — C38', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Configurar manualmente' }));
     await waitFor(() => expect(screen).toHavePathname('/configuracoes'));
     expect(complete).toHaveBeenCalledTimes(1);
-    expect(
-      await screen.findByRole('button', { name: 'Saldo inicial e entradas' }),
-    ).toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('button', { name: 'Saldo inicial e entradas' }));
+    expect(await screen.findByRole('button', { name: 'Entradas de dinheiro' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Entradas de dinheiro' }));
     await waitFor(() => expect(screen).toHavePathname('/entradas'));
   });
   it('permite explorar após a confirmação e recupera falha de gravação', async () => {
@@ -3134,5 +3145,59 @@ describe('Primeiro acesso e configurações — C38', () => {
     expect(screen.queryByRole('button', { name: 'Salvar ciclo' })).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Restaurar backup' }));
     await waitFor(() => expect(screen).toHavePathname('/restaurar-backup'));
+  });
+});
+
+describe('C39 ajustes de uso', () => {
+  it('paga direto na lista com versão e data de hoje, sem confirmação', async () => {
+    const item = occurrenceExample();
+    mockFixedCycle([item], [fixedExample()]);
+    const pay = jest
+      .spyOn(FixedOccurrenceRepository.prototype, 'pay')
+      .mockResolvedValue({ ...item, state: 'paid', paidOn: todayLocal() });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await renderRouter(routes, { initialUrl: '/gastos-fixos' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Pagar Internet' }));
+    expect(pay).toHaveBeenCalledWith(
+      { id: item.id, version: item.version },
+      todayLocal(),
+      todayLocal(),
+    );
+    expect(alert).not.toHaveBeenCalled();
+    expect(screen).toHavePathname('/gastos-fixos');
+  });
+  it('permite criar a conta no salário e consultar a ajuda', async () => {
+    await renderRouter(routes, { initialUrl: '/configuracoes' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Conta de recebimento' }));
+    await fireEvent.press(screen.getByRole('button', { name: '+ Nova conta' }));
+    await fireEvent.changeText(screen.getByLabelText('Nome da conta'), 'Conta salário teste');
+    await fireEvent.press(screen.getByRole('button', { name: 'Salvar conta' }));
+    expect(await screen.findByText('Conta salário teste')).toBeOnTheScreen();
+    expect(screen.queryByText('Registro automático de pagamentos de gastos fixos')).toBeNull();
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Sobre Pagamento automático de faturas' }),
+    );
+    expect(await screen.findByText(/As opções são independentes/)).toBeOnTheScreen();
+  });
+  it('oculta o saldo inicial depois do ciclo de abertura', async () => {
+    jest
+      .spyOn(CycleRuleRepository.prototype, 'list')
+      .mockResolvedValue([{ effectiveFrom: null, startDay: 20 }]);
+    jest
+      .spyOn(IncomeRepository.prototype, 'opening')
+      .mockResolvedValue({ startDate: addDays(todayLocal(), -45), amountCents: 9988 });
+    await renderRouter(routes, { initialUrl: '/entradas' });
+    expect(await screen.findByText('Histórico')).toBeOnTheScreen();
+    expect(screen.queryByText('Saldo inicial')).toBeNull();
+    expect(screen.queryByText('Editar saldo')).toBeNull();
+  });
+  it('digita os centavos e permite saldo negativo', async () => {
+    await renderRouter(routes, { initialUrl: '/entradas' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Configurar' }));
+    const field = screen.getByLabelText('Saldo inicial (R$)');
+    await fireEvent.changeText(field, '123456');
+    expect(field).toHaveDisplayValue('1.234,56');
+    await fireEvent.press(screen.getByRole('button', { name: 'Usar saldo negativo' }));
+    expect(field).toHaveDisplayValue('-1.234,56');
   });
 });
