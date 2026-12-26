@@ -1,4 +1,4 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { formatBRL } from '../../../core/money/money';
@@ -46,8 +46,8 @@ export function QuickFavorites({
               busy && styles.disabled,
             ]}
           >
-            <Ionicons
-              name={needsQuickForm(model) ? 'add-circle-outline' : 'flash-outline'}
+            <MaterialCommunityIcons
+              name={needsQuickForm(model) ? 'plus-circle-outline' : 'flash-outline'}
               size={17}
               color={colors.textSecondary}
             />

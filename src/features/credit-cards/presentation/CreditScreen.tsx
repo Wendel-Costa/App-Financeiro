@@ -1,4 +1,4 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -66,7 +66,7 @@ function InvoiceRow({ item }: { item: OverviewItem }) {
           </AppText>
         ) : null}
       </View>
-      <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+      <MaterialCommunityIcons name="chevron-right" size={16} color={colors.textSecondary} />
     </Pressable>
   );
 }
@@ -120,7 +120,7 @@ export default function CreditScreen() {
             onPress={() => router.push('/cartoes')}
             style={({ pressed }) => [styles.manage, pressed && styles.pressed]}
           >
-            <Ionicons name="options-outline" size={22} color={colors.textSecondary} />
+            <MaterialCommunityIcons name="tune-variant" size={22} color={colors.textSecondary} />
           </Pressable>
         ) : null}
       </View>
@@ -231,8 +231,8 @@ export default function CreditScreen() {
                   setStatus(null);
                 }}
               >
-                <Ionicons
-                  name={filterOpen ? 'close-outline' : 'filter-outline'}
+                <MaterialCommunityIcons
+                  name={filterOpen ? 'close' : 'filter-outline'}
                   size={20}
                   color={colors.textSecondary}
                 />

@@ -1,3 +1,4 @@
+import { readSpending, spendingTotals } from '../../../core/money/spending';
 import type { DatabaseReader, DatabaseSession } from '../../../core/database/database';
 import { parseFinancialDate } from '../../../core/dates/dates';
 import { readCashDetails, type CashDetails } from '../../../core/money/cash-position';
@@ -90,6 +91,11 @@ export class FinancialSummaryRepository {
         today: date,
         through,
         closed,
+        spending: spendingTotals(
+          await readSpending(db, selected.start, selected.endInclusive),
+          selected.start,
+          selected.endInclusive,
+        ),
         flows: cash.cycleFlows,
         carryover: cash.carryover,
         categories,

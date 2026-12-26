@@ -1,4 +1,4 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -26,7 +26,8 @@ export default function TabLayout() {
           paddingBottom: bottom + 4,
         },
         tabBarLabelStyle: { fontSize: 10, fontWeight: '600' },
-        tabBarItemStyle: { paddingVertical: 4 },
+        tabBarItemStyle: { flex: 1, paddingVertical: 4, paddingHorizontal: 0 },
+        tabBarIconStyle: { alignSelf: 'center' },
       }}
     >
       <Tabs.Screen
@@ -36,7 +37,7 @@ export default function TabLayout() {
           tabBarAccessibilityLabel: 'Home',
           tabBarButtonTestID: 'tab-home',
           tabBarIcon: ({ size, focused }) => (
-            <Ionicons
+            <MaterialCommunityIcons
               name={focused ? 'home' : 'home-outline'}
               color={focused ? colors.accent : colors.textSecondary}
               size={size}
@@ -51,7 +52,7 @@ export default function TabLayout() {
           tabBarAccessibilityLabel: 'Gastos',
           tabBarButtonTestID: 'tab-gastos',
           tabBarIcon: ({ size, focused }) => (
-            <Ionicons
+            <MaterialCommunityIcons
               name={focused ? 'wallet' : 'wallet-outline'}
               color={focused ? colors.accent : colors.textSecondary}
               size={size}
@@ -66,7 +67,7 @@ export default function TabLayout() {
           tabBarAccessibilityLabel: 'Gastos Fixos',
           tabBarButtonTestID: 'tab-gastos-fixos',
           tabBarIcon: ({ size, focused }) => (
-            <Ionicons
+            <MaterialCommunityIcons
               name={focused ? 'calendar' : 'calendar-outline'}
               color={focused ? colors.accent : colors.textSecondary}
               size={size}
@@ -81,8 +82,8 @@ export default function TabLayout() {
           tabBarAccessibilityLabel: 'Crédito',
           tabBarButtonTestID: 'tab-credito',
           tabBarIcon: ({ size, focused }) => (
-            <Ionicons
-              name={focused ? 'card' : 'card-outline'}
+            <MaterialCommunityIcons
+              name={focused ? 'credit-card' : 'credit-card-outline'}
               color={focused ? colors.accent : colors.textSecondary}
               size={size}
             />
@@ -97,7 +98,7 @@ export default function TabLayout() {
           tabBarAccessibilityLabel: 'Investimentos',
           tabBarButtonTestID: 'tab-investimentos',
           tabBarIcon: ({ size, focused }) => (
-            <Ionicons
+            <MaterialCommunityIcons
               name="trending-up"
               color={focused ? colors.accent : colors.textSecondary}
               size={size}

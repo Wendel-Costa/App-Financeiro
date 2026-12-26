@@ -1,7 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
 import { getAutomationService } from '../../automations/infrastructure/financial-automation-service';
 import { formatDateBR, todayLocal } from '../../../core/dates/dates';
@@ -326,7 +326,11 @@ export default function InvestmentsScreen() {
                       {item.kind === 'contribution' ? '+' : '−'}
                       {formatBRL(item.amountCents)}
                     </AppText>
-                    <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+                    <MaterialCommunityIcons
+                      name="chevron-right"
+                      size={16}
+                      color={colors.textSecondary}
+                    />
                   </View>
                   <AppText variant="caption" tone="secondary">
                     {item.kind === 'contribution'
@@ -386,7 +390,11 @@ export default function InvestmentsScreen() {
                       <AppText variant="label" style={styles.grow}>
                         {item.expense.name}
                       </AppText>
-                      <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+                      <MaterialCommunityIcons
+                        name="chevron-right"
+                        size={16}
+                        color={colors.textSecondary}
+                      />
                     </View>
                     <AppText variant="caption" tone="secondary">
                       {formatDateBR(item.expense.date)} ·{' '}

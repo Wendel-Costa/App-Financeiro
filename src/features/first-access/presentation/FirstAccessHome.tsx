@@ -90,6 +90,9 @@ export default function FirstAccessHome() {
           <View style={styles.hero}>
             <BrandLogo size={80} />
             <AppText variant="title">Bem-vindo ao Financeiro</AppText>
+            <AppText tone="secondary" style={{ textAlign: 'center', letterSpacing: 0.3 }}>
+              Per aspera ad astra
+            </AppText>
           </View>
           <AppCard style={styles.card}>
             <AppText variant="heading">Começar do zero</AppText>

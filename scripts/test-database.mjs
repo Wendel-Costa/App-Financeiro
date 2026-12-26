@@ -3910,10 +3910,10 @@ test('C31 coordenador único recupera meses de salário, fixos e faturas em uma 
     warnings: [],
     invoicesPaid: 0,
   });
-  assert.equal(reports.length, 2);
+  assert.equal(reports.length, 1);
   unsub();
   await service.reconcile(today);
-  assert.equal(reports.length, 2);
+  assert.equal(reports.length, 1);
   assert.deepEqual(await db.getAllAsync('PRAGMA foreign_key_check'), []);
 });
 
@@ -5013,4 +5013,112 @@ test('C39 fixo automático não paga meses vencidos antes do cadastro', async (t
     (await occurrences.listForCycle('2027-02-05', '2027-03-05')).items[0].state,
     'pending',
   );
+});
+
+test('C40 total comprometido inclui fixos pendentes e pagos sem duplicar faturas', async (t) => {
+  const { session, income, fixed, occurrences, repo, card, account, payments, options } =
+    await occurrenceFixture(t);
+  const today = '2027-02-05';
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 300000 }, today);
+  await options(true, false);
+  await fixed.create(monthly, '2027-01-20');
+  await fixed.create(
+    { ...monthly, name: 'Internet', billingDay: 10, amountCents: 5000 },
+    '2027-01-20',
+  );
+  await fixed.create(
+    { ...monthly, name: 'Assinatura', paymentMethod: 'credit', cardId: card.id, amountCents: 2000 },
+    '2027-01-20',
+  );
+  await occurrences.reconcile(today);
+  await repo.create({ ...sampleExpense, date: today, amountCents: 3000 }, today);
+  const ordinary = await repo.create(
+    { ...sampleExpense, date: today, amountCents: 4000, paymentMethod: 'credit', cardId: card.id },
+    today,
+  );
+  const dashboard = new FinancialSummaryRepository(session);
+  const reportRepo = new FinancialReportRepository(session);
+  const before = await dashboard.dashboard(today);
+  assert.deepEqual(before.spending, { totalSpentCents: 20000, fixedCents: 17000 });
+  assert.equal(before.current.budget.availableCashCents, 282000);
+  const items = (await occurrences.listForCycle(today, today)).items;
+  await occurrences.pay(
+    items.find((i) => i.name === 'Academia'),
+    today,
+    today,
+  );
+  await occurrences.pay(
+    items.find((i) => i.name === 'Assinatura'),
+    today,
+    today,
+  );
+  const after = await dashboard.dashboard(today);
+  assert.deepEqual(after.spending, before.spending);
+  assert.equal(after.current.budget.availableCashCents, 282000);
+  const report = await reportRepo.forCycle(today, today);
+  assert.deepEqual(report.spending, after.spending);
+  assert.equal(report.availableCents, after.current.budget.availableCashCents);
+  assert.equal(report.upcomingFixedCents, 5000);
+  assert.equal(
+    report.series.reduce((s, p) => s + p.totalSpentCents, 0),
+    15000,
+  );
+  assert.equal(report.series.at(-1).availableCents, 282000);
+  await payments.pay(
+    {
+      invoiceId: ordinary.invoiceId,
+      accountId: account.id,
+      effectiveOn: '2027-02-25',
+      expectedCents: 6000,
+      previousId: null,
+    },
+    '2027-02-25',
+  );
+  const later = await reportRepo.forPeriod('2027-01-20', '2027-02-25', '2027-02-25', 'day');
+  assert.deepEqual(later.spending, { totalSpentCents: 24000, fixedCents: 17000 });
+  assert.equal(later.series.at(-1).totalSpentCents, 4000);
+});
+
+test('C40 salário legado manual passa a ser automático sem fabricar competências antigas', async (t) => {
+  const { db, income, settings } = await occurrenceFixture(t);
+  await income.saveOpening({ startDate: '2027-01-20', amountCents: 0 }, '2027-02-06');
+  await settings.saveSalary(
+    { amountCents: 200000, receiptDay: 5, autoGenerate: false },
+    '2027-01-20',
+  );
+  assert.equal(await income.reconcileSalary('2027-02-06'), 0);
+  assert.equal(
+    (
+      await db.getFirstAsync(
+        "SELECT auto_generate FROM salary_settings WHERE effective_from='2027-02-06'",
+      )
+    ).auto_generate,
+    1,
+  );
+  assert.equal(await income.reconcileSalary('2027-03-05'), 1);
+  assert.equal(await income.reconcileSalary('2027-03-05'), 0);
+  assert.equal(await count(db, 'income'), 1);
+});
+
+test('C40 verificações sem alterações não notificam; alteração de reserva e mudança de dia notificam', async (t) => {
+  const { session, fixed, options } = await occurrenceFixture(t);
+  const today = '2027-02-05';
+  await options(true, false);
+  await fixed.create(monthly, '2027-01-20');
+  const service = getAutomationService(session);
+  const reports = [];
+  const unsubscribe = service.subscribe((report) => reports.push(report));
+  await service.reconcile(today);
+  await service.reconcile(today);
+  assert.equal(reports.length, 1);
+  await options(false, false);
+  const changed = await service.reconcile(today);
+  assert.equal(changed.status, 'success');
+  assert.ok(changed.updated > 0);
+  assert.equal(reports.length, 2);
+  await service.reconcile(today);
+  assert.equal(reports.length, 2);
+  await service.reconcile('2027-02-06');
+  assert.equal(reports.length, 3);
+  unsubscribe();
 });

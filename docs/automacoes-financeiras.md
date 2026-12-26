@@ -78,3 +78,7 @@ reserva, reaproveitamento de limite, rollback de salário/faturas/ocorrências,
 pendência recuperável, nova execução após preferências e leituras sem
 materialização. Jest verifica a continuidade do formulário e a possibilidade
 de nova tentativa após falha na reconciliação, com repositórios simulados.
+
+## C40 — notificações sem recarga desnecessária
+
+O temporizador de 60 segundos continua operacional, mas verificações repetidas no mesmo dia sem alteração dos registros, reservas ou avisos não notificam os assinantes. Alterações efetivas de ocorrências, lançamentos, mudança de dia, falha ou recuperação continuam notificando. Os relatórios mantêm o modo de gráfico e a página selecionada durante a atualização dos dados.

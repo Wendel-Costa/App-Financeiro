@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { NativeDateField } from '../../../shared/components/NativeDateField';
 import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import {
@@ -210,7 +210,7 @@ export function DateField({
           onPress={toggle}
           style={styles.icon}
         >
-          <Ionicons name="calendar-outline" size={22} color={colors.accent} />
+          <MaterialCommunityIcons name="calendar-outline" size={22} color={colors.accent} />
         </Pressable>
       </View>
       {open ? (

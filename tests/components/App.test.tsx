@@ -5,7 +5,7 @@ import { renderRouter, screen, testRouter } from 'expo-router/testing-library';
 import type { ReactNode } from 'react';
 import type { DatabaseSession } from '../../src/core/database/database';
 import { getAutomationService } from '../../src/features/automations/infrastructure/financial-automation-service';
-import { Alert } from 'react-native';
+import { Alert, Linking } from 'react-native';
 
 import RootLayout from '../../src/app/_layout';
 import BackupRoute from '../../src/app/backup';
@@ -2526,6 +2526,7 @@ function homeFixture(
     closed,
     through: closed ? cycle.endInclusive : today,
     flows,
+    spending: { totalSpentCents: 0, fixedCents: 0 },
     carryover,
     categories: [],
     current,
@@ -2565,10 +2566,10 @@ describe('C32 Home consolidada', () => {
     ]);
     const load = jest
       .spyOn(FinancialSummaryRepository.prototype, 'dashboard')
-      .mockResolvedValue({ ...data, flows });
+      .mockResolvedValue({ ...data, flows, spending: { totalSpentCents: 6500, fixedCents: 3000 } });
     await renderRouter(routes);
     expect(await screen.findByText('Total gasto')).toBeOnTheScreen();
-    expect(screen.getByText(formatBRL(3500))).toBeOnTheScreen();
+    expect(screen.getByText(formatBRL(6500))).toBeOnTheScreen();
     expect(screen.getByText(formatBRL(800))).toBeOnTheScreen();
     expect(screen.getByText(formatBRL(125000))).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Ciclo anterior' })).toBeNull();
@@ -2699,10 +2700,17 @@ function reportFixture(
     grouping,
     flows,
     cash,
+    spending: { totalSpentCents: 2000, fixedCents: 1000 },
+    availableCents: -12545,
+    creditFreeCents: 5000,
+    upcomingFixedCents: 0,
     series: buckets.map((bucket, index) => ({
       ...bucket,
       flows: index ? summarizeMovements([]) : flows,
       cash: index === buckets.length - 1 ? cash : unknown,
+      availableCents: index === buckets.length - 1 ? -12545 : null,
+      totalSpentCents: index ? 0 : 2000,
+      fixedCents: index ? 0 : 1000,
     })),
     categories: Array.from({ length: 6 }, (_, index) => ({
       id: String(index),
@@ -2753,12 +2761,12 @@ describe('Relatórios financeiros — C34', () => {
       .spyOn(FinancialReportRepository.prototype, 'forCycle')
       .mockResolvedValue(reportFixture('day'));
     await renderRouter(routes, { initialUrl: '/relatorios' });
-    expect(await screen.findByText('Caixa no fim do período')).toBeOnTheScreen();
+    expect(await screen.findByText('Dinheiro no fim do período')).toBeOnTheScreen();
     expect(load).toHaveBeenCalledWith(REPORT_TODAY, REPORT_TODAY, 'day');
     expect(screen.getByText('Realizado: 01/02/2027 – 12/02/2027')).toBeOnTheScreen();
-    expect(screen.getByText(/Valores realizados somente até hoje/)).toBeOnTheScreen();
-    expect(screen.getByText('Previsões do ciclo atual')).toBeOnTheScreen();
-    expect(screen.getAllByText(formatBRL(-12345)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Valores realizados somente até hoje/)).toBeNull();
+    expect(screen.queryByText('Previsões do ciclo atual')).toBeNull();
+    expect(screen.getAllByText(formatBRL(-12545)).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Não informado').length).toBeGreaterThan(0);
     expect(screen.getByText('Compras por forma de pagamento')).toBeOnTheScreen();
     expect(screen.getByText('1–7 de 12')).toBeOnTheScreen();
@@ -2772,8 +2780,13 @@ describe('Relatórios financeiros — C34', () => {
     expect(screen.getByText('Categoria de relatório 6')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Mostrar menos categorias' }));
     expect(screen.queryByText('Categoria de relatório 6')).toBeNull();
-    await fireEvent.press(screen.getByRole('button', { name: 'Ver composição dos movimentos' }));
-    expect(screen.getByText('Faturas quitadas')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Pizza de categorias' }));
+    expect(screen.getByLabelText('Gráfico de pizza')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Colunas de pagamentos' }));
+    expect(screen.getByLabelText('Gráfico de colunas de pagamentos')).toBeOnTheScreen();
+    expect(screen.queryByText('Dinheiro')).toBeNull();
+    expect(screen.getByLabelText('Evolução do total gasto em colunas')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Evolução do dinheiro disponível em linha')).toBeOnTheScreen();
   });
 
   it('navega ciclos anteriores e próximos sem consultar ciclo futuro', async () => {
@@ -2813,7 +2826,7 @@ describe('Relatórios financeiros — C34', () => {
     await fireEvent.press(
       await screen.findByRole('button', { name: 'Consultar período personalizado' }),
     );
-    expect(await screen.findByText('Caixa no fim do período')).toBeOnTheScreen();
+    expect(await screen.findByText('Dinheiro no fim do período')).toBeOnTheScreen();
     expect(load).toHaveBeenCalledTimes(1);
     await fireEvent.changeText(screen.getByLabelText('Data inicial'), '2027-02-30');
     await fireEvent.press(screen.getByRole('button', { name: 'Aplicar período' }));
@@ -2866,7 +2879,7 @@ describe('Relatórios financeiros — C34', () => {
     });
     expect(screen.queryByText('Previsões do ciclo atual')).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Tentar novamente' }));
-    expect(await screen.findByText('Caixa no fim do período')).toBeOnTheScreen();
+    expect(await screen.findByText('Dinheiro no fim do período')).toBeOnTheScreen();
     expect(periodLoad).toHaveBeenCalledTimes(2);
   });
 
@@ -2878,23 +2891,28 @@ describe('Relatórios financeiros — C34', () => {
         reportFixture(grouping, anchor),
       );
     await renderRouter(routes, { initialUrl: '/relatorios' });
-    await screen.findByText('Caixa no fim do período');
+    await screen.findByText('Dinheiro no fim do período');
     const initial = jest.mocked(service.reconcile).mock.calls.length;
     await fireEvent.press(screen.getByRole('button', { name: 'Meses' }));
     await waitFor(() => expect(load).toHaveBeenLastCalledWith(REPORT_TODAY, REPORT_TODAY, 'month'));
-    expect(await screen.findByText('Caixa no fim do período')).toBeOnTheScreen();
+    expect(await screen.findByText('Dinheiro no fim do período')).toBeOnTheScreen();
     expect(service.reconcile).toHaveBeenCalledTimes(initial);
     const listener = jest.mocked(service.subscribe).mock.calls.at(-1)?.[0];
     expect(listener).toBeDefined();
+    await fireEvent.press(screen.getByRole('button', { name: 'Pizza de categorias' }));
     const before = load.mock.calls.length;
     await act(async () => listener?.({ status: 'error', today: REPORT_TODAY }));
+    expect(screen.getByRole('button', { name: 'Pizza de categorias' })).toHaveProp(
+      'accessibilityState',
+      { selected: true },
+    );
     expect(await screen.findByText(/Os valores podem estar desatualizados/)).toBeOnTheScreen();
     await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(before));
     await fireEvent.press(screen.getByRole('button', { name: 'Reconciliar novamente' }));
     await waitFor(() =>
       expect(screen.queryByText(/Os valores podem estar desatualizados/)).toBeNull(),
     );
-    expect(await screen.findByText('Caixa no fim do período')).toBeOnTheScreen();
+    expect(await screen.findByText('Dinheiro no fim do período')).toBeOnTheScreen();
   });
 });
 
@@ -3199,5 +3217,21 @@ describe('C39 ajustes de uso', () => {
     expect(field).toHaveDisplayValue('1.234,56');
     await fireEvent.press(screen.getByRole('button', { name: 'Usar saldo negativo' }));
     expect(field).toHaveDisplayValue('-1.234,56');
+  });
+});
+
+describe('C40 configurações finais', () => {
+  it('remove a opção manual de salário e confirma antes de abrir o GitHub', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    await renderRouter(routes, { initialUrl: '/configuracoes' });
+    await screen.findByText('Ciclo financeiro');
+    expect(screen.queryByLabelText('Geração automática do salário')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Abrir repositório do Financeiro' }));
+    expect(open).not.toHaveBeenCalled();
+    const buttons = alert.mock.calls.at(-1)?.[2];
+    expect(buttons?.map((b) => b.text)).toEqual(['Cancelar', 'Abrir GitHub']);
+    await act(async () => buttons?.[1]?.onPress?.());
+    expect(open).toHaveBeenCalledWith('https://github.com/Wendel-Costa/App-Financeiro');
   });
 });

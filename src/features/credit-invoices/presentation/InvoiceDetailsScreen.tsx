@@ -1,4 +1,4 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from 'react-native';
@@ -123,7 +123,7 @@ export default function InvoiceDetailsScreen() {
                 {categories.get(item.categoryId) ?? 'Categoria indisponível'}
               </AppText>
             </View>
-            <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+            <MaterialCommunityIcons name="chevron-right" size={16} color={colors.textSecondary} />
           </Pressable>
         )}
       />

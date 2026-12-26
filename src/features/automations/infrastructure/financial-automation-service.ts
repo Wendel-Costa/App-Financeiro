@@ -61,7 +61,27 @@ export class FinancialAutomationService {
   }
 
   private publish(report: AutomationReport) {
+    const previous = this.last;
     this.last = report;
+    const changed =
+      report.status === 'success' &&
+      (report.salariesCreated > 0 ||
+        report.created > 0 ||
+        report.posted > 0 ||
+        report.invoicesPaid > 0 ||
+        (report.updated ?? 0) > 0);
+    // Repeated successful checks without changes, or identical errors, must
+    // never force consumers to reload and lose their screen state.
+    if (
+      previous &&
+      previous.today === report.today &&
+      previous.status === report.status &&
+      !changed &&
+      (report.status === 'error' ||
+        (previous.status === 'success' &&
+          JSON.stringify(previous.warnings) === JSON.stringify(report.warnings)))
+    )
+      return report;
     // Observers run only after commit or rollback. A UI failure cannot turn a
     // committed transaction into an apparent database failure.
     for (const listener of [...this.listeners]) {

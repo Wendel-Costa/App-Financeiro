@@ -1,7 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
 import { formatBRL } from '../../../core/money/money';
 import { AppCard, AppText } from '../../../shared/components';
@@ -161,7 +161,11 @@ export function GoalsPanel({
                     <AppText variant="label" style={styles.grow}>
                       {item.name}
                     </AppText>
-                    <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+                    <MaterialCommunityIcons
+                      name="chevron-right"
+                      size={16}
+                      color={colors.textSecondary}
+                    />
                   </View>
                   <AppText variant="heading">
                     {formatBRL(progress.allocatedCents)} de {formatBRL(item.targetCents)}

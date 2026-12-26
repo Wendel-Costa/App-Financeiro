@@ -1,4 +1,4 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
@@ -14,7 +14,7 @@ import { ExpenseTemplateRepository } from '../infrastructure/expense-template-re
 import { QuickNotice } from './QuickNotice';
 import { useQuickActions } from './useQuickActions';
 
-type IconName = ComponentProps<typeof Ionicons>['name'];
+type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 function IconAction({
   name,
   label,
@@ -37,7 +37,11 @@ function IconAction({
       onPress={onPress}
       style={({ pressed }) => [styles.icon, pressed && styles.pressed, disabled && styles.disabled]}
     >
-      <Ionicons name={name} size={favorite === undefined ? 20 : 18} color={colors.textSecondary} />
+      <MaterialCommunityIcons
+        name={name}
+        size={favorite === undefined ? 20 : 18}
+        color={colors.textSecondary}
+      />
     </Pressable>
   );
 }
@@ -208,7 +212,7 @@ export default function TemplatesScreen() {
                   }}
                 />
                 <IconAction
-                  name="create-outline"
+                  name="pencil-outline"
                   label={`Editar ${model.name}`}
                   disabled={blocked}
                   onPress={() =>
@@ -216,7 +220,7 @@ export default function TemplatesScreen() {
                   }
                 />
                 <IconAction
-                  name="copy-outline"
+                  name="content-copy"
                   label={`Duplicar ${model.name}`}
                   disabled={blocked}
                   onPress={() => {
@@ -224,7 +228,7 @@ export default function TemplatesScreen() {
                   }}
                 />
                 <IconAction
-                  name="trash-outline"
+                  name="trash-can-outline"
                   label={`Excluir ${model.name}`}
                   disabled={blocked}
                   onPress={() => confirmRemove(model)}
@@ -249,7 +253,7 @@ export default function TemplatesScreen() {
                     }}
                   />
                   <IconAction
-                    name="close-outline"
+                    name="close"
                     label={`Ocultar ordenação de ${model.name}`}
                     disabled={blocked}
                     onPress={() => setOrderingId(null)}

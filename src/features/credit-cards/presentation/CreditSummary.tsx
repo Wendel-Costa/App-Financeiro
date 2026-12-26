@@ -1,4 +1,4 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -51,7 +51,7 @@ export function CreditSummary({ overview, bank }: { overview: CreditOverview; ba
           }
           style={({ pressed }) => [styles.row, styles.touch, pressed && styles.dim]}
         >
-          <Ionicons name="card-outline" size={21} color={accent} />
+          <MaterialCommunityIcons name="credit-card-outline" size={21} color={accent} />
           <View style={styles.grow}>
             <AppText variant="label">
               {selected.name}
@@ -62,7 +62,7 @@ export function CreditSummary({ overview, bank }: { overview: CreditOverview; ba
               {selected.dueDay}
             </AppText>
           </View>
-          <Ionicons name="pencil-outline" size={17} color={colors.textSecondary} />
+          <MaterialCommunityIcons name="pencil-outline" size={17} color={colors.textSecondary} />
         </Pressable>
       ) : null}
       {limits ? (
@@ -130,7 +130,7 @@ export function CreditSummary({ overview, bank }: { overview: CreditOverview; ba
             <AppText variant="label" style={styles.grow}>
               Faturas por ciclo
             </AppText>
-            <Ionicons
+            <MaterialCommunityIcons
               name={open ? 'chevron-up' : 'chevron-down'}
               color={colors.textSecondary}
               size={17}

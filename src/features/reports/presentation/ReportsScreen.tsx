@@ -20,13 +20,7 @@ import {
   FinancialReportRepository,
   type FinancialReport,
 } from '../infrastructure/financial-report-repository';
-import {
-  CategoryChart,
-  ForecastCard,
-  PaymentChart,
-  ReportTotals,
-  SeriesChart,
-} from './ReportCards';
+import { CategoryChart, PaymentChart, ReportTotals, SeriesChart } from './ReportCards';
 
 type CycleQuery = { mode: 'cycle'; anchor: string | null; grouping: ReportGrouping };
 type PeriodQuery = { mode: 'period'; from: string; through: string; grouping: ReportGrouping };
@@ -201,8 +195,7 @@ export default function ReportsScreen() {
     }, [repository, query, gate, retry, session]),
   );
 
-  const loaded =
-    result?.query === query && result.gate === gate && gate?.retry === retry ? result : null;
+  const loaded = result?.query === query && result.gate.retry === retry ? result : null;
   const report = loaded?.report ?? null;
   const cycle = report?.period.cycle;
   const neighbors = loaded?.neighbors;
@@ -380,24 +373,14 @@ export default function ReportsScreen() {
         </AppCard>
       ) : null}
       {report ? (
-        <View
-          style={styles.content}
-          key={`${report.period.from}/${report.period.through}/${report.grouping}/${query.mode}`}
-        >
+        <View style={styles.content} key={`${report.period.from}/${report.grouping}/${query.mode}`}>
           <AppText variant="label" tone="secondary" accessibilityLiveRegion="polite">
             Realizado: {formatDateBR(report.period.from)} – {formatDateBR(report.period.through)}
           </AppText>
-          {report.period.truncated ? (
-            <AppText variant="caption" tone="secondary">
-              Fim solicitado: {formatDateBR(report.period.requestedThrough)}. Valores realizados
-              somente até hoje.
-            </AppText>
-          ) : null}
           <ReportTotals report={report} />
           <SeriesChart report={report} />
           <CategoryChart report={report} />
           <PaymentChart report={report} />
-          {report.forecast ? <ForecastCard forecast={report.forecast} /> : null}
         </View>
       ) : null}
     </ScreenContainer>

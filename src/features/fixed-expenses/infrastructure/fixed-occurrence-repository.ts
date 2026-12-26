@@ -51,11 +51,20 @@ async function check(db: DatabaseReader, key: OccurrenceKey, state: 'pending' | 
 async function schedule(db: TransactionConnection, today: string) {
   const date = parseFinancialDate(today);
   const rules = await readRules(db);
-  if (!rules.length) return 0;
+  if (!rules.length) return { created: 0, updated: 0 };
   const current = resolveFinancialCycle(date, rules);
+  let updated = 0;
+  async function update(
+    sql: string,
+    ...params: Parameters<TransactionConnection['runAsync']> extends [string, ...infer P]
+      ? P
+      : never
+  ) {
+    updated += (await db.runAsync(sql, ...params)).changes;
+  }
   const reserve = Number((await readAutomations(db)).reserveFixedExpenses);
   // Only the open cycle follows a change of preference. Earlier cycles keep their stored choice.
-  await db.runAsync(
+  await update(
     `UPDATE fixed_expense_occurrences SET reserve_enabled=?,version=version+1
     WHERE cycle_start=? AND state='pending' AND reserve_enabled<>?`,
     reserve,
@@ -63,7 +72,7 @@ async function schedule(db: TransactionConnection, today: string) {
     reserve,
   );
   const histories = await readFixedExpenseHistories(db);
-  if (!histories.length) return 0;
+  if (!histories.length) return { created: 0, updated };
   const existing = await db.getAllAsync<Row>('SELECT * FROM fixed_expense_schedule');
   const byMonth = new Map(existing.map((row) => [row.fixedExpenseId + row.month, row]));
   const byId = new Map(histories.map((history) => [history[0]?.id, history]));
@@ -82,7 +91,7 @@ async function schedule(db: TransactionConnection, today: string) {
       (!rule.endDate || row.dueDate <= rule.endDate);
     const state = enabled ? 'pending' : 'withdrawn';
     if (row.state !== state) {
-      await db.runAsync(
+      await update(
         'UPDATE fixed_expense_occurrences SET state=?,warning=NULL,reserve_enabled=?,version=version+1 WHERE id=?',
         state,
         reserve,
@@ -114,7 +123,7 @@ async function schedule(db: TransactionConnection, today: string) {
         continue;
       const cycle = resolveFinancialCycle(dueDate, rules);
       if (old) {
-        await db.runAsync(
+        await update(
           `UPDATE fixed_expense_occurrences SET revision_id=?,due_date=?,cycle_start=?,
             amount_cents=?,reserve_enabled=?,state='pending',warning=NULL,version=version+1 WHERE id=?`,
           revisionId,
@@ -150,13 +159,13 @@ async function schedule(db: TransactionConnection, today: string) {
       !row.manualOnly &&
       row.dueDate < current.endExclusive
     ) {
-      await db.runAsync(
+      await update(
         "UPDATE fixed_expense_occurrences SET state='withdrawn',warning=NULL,version=version+1 WHERE id=?",
         row.id,
       );
     }
   }
-  return created;
+  return { created, updated };
 }
 
 async function post(
@@ -220,7 +229,9 @@ export async function reconcileFixedOccurrences(
   today: string,
   settleEarlier?: (before: string) => Promise<void>,
 ) {
-  const created = await schedule(db, today);
+  const scheduled = await schedule(db, today);
+  const { created } = scheduled;
+  let updated = scheduled.updated;
   let posted = 0;
   const warnings: { id: number; name: string; message: string }[] = [];
   const preferences = await readAutomations(db);
@@ -248,19 +259,21 @@ export async function reconcileFixedOccurrences(
       await db.execAsync('ROLLBACK TO fixed_payment');
       const warning = paymentWarning(error);
       if (!warning) throw error;
-      await db.runAsync(
-        `UPDATE fixed_expense_occurrences SET warning=?,version=version+1
+      updated += (
+        await db.runAsync(
+          `UPDATE fixed_expense_occurrences SET warning=?,version=version+1
           WHERE id=? AND warning IS NOT ?`,
-        warning,
-        row.id,
-        warning,
-      );
+          warning,
+          row.id,
+          warning,
+        )
+      ).changes;
       warnings.push({ id: row.id, name: row.name, message: warning });
     } finally {
       await db.execAsync('RELEASE fixed_payment');
     }
   }
-  return { created, posted, warnings };
+  return { created, posted, warnings, ...(updated ? { updated } : {}) };
 }
 
 export async function readCycleOccurrences(db: DatabaseReader, cycleStart: string) {

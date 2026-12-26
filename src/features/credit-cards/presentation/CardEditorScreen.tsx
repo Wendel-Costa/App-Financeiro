@@ -1,4 +1,4 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
@@ -247,7 +247,11 @@ export default function CardEditorScreen() {
                   >
                     <View style={[styles.dot, { backgroundColor: item.color ?? colors.surface }]}>
                       {item.color === null ? (
-                        <Ionicons name="remove" size={16} color={colors.textSecondary} />
+                        <MaterialCommunityIcons
+                          name="minus"
+                          size={16}
+                          color={colors.textSecondary}
+                        />
                       ) : null}
                     </View>
                   </Pressable>

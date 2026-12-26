@@ -1,4 +1,4 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { AppText } from '../../../shared/components';
@@ -64,7 +64,7 @@ export function ExpenseFilters({ value, onChange, categories, accounts }: Props)
     <View style={styles.container}>
       <View style={styles.row}>
         <View style={styles.search}>
-          <Ionicons name="search-outline" size={18} color={colors.textSecondary} />
+          <MaterialCommunityIcons name="magnify" size={18} color={colors.textSecondary} />
           <TextInput
             accessibilityLabel="Buscar gastos"
             placeholder="Buscar gastos"
@@ -80,7 +80,7 @@ export function ExpenseFilters({ value, onChange, categories, accounts }: Props)
               onPress={() => onChange({ ...value, query: '' })}
               style={styles.clear}
             >
-              <Ionicons name="close" size={18} color={colors.textSecondary} />
+              <MaterialCommunityIcons name="close" size={18} color={colors.textSecondary} />
             </Pressable>
           ) : null}
         </View>
@@ -91,7 +91,7 @@ export function ExpenseFilters({ value, onChange, categories, accounts }: Props)
           onPress={() => setExpanded((old) => !old)}
           style={[styles.filter, count > 0 && styles.active]}
         >
-          <Ionicons name="options-outline" size={19} color={colors.text} />
+          <MaterialCommunityIcons name="tune-variant" size={19} color={colors.text} />
           <AppText variant="label">{count ? `Filtros (${count})` : 'Filtros'}</AppText>
         </Pressable>
       </View>

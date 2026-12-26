@@ -78,8 +78,3 @@ export function summarizeMovements(rows: readonly FinancialMovement[]) {
     cashChangeCents: subtractCents(sumCents([incomeCents, totals.redemption]), outflowsCents),
   };
 }
-
-// A credit purchase affects the cash spending metric only when its invoice is paid.
-export function cycleSpending(flows: ReturnType<typeof summarizeMovements>) {
-  return sumCents([flows.cashConsumptionCents, flows.invoicePaymentCents]);
-}

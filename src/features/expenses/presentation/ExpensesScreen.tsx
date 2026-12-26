@@ -2,7 +2,7 @@ import {
   cycleNeighbors,
   type Neighbors,
 } from '../../financial-cycles/infrastructure/cycle-navigation';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from 'react-native';
@@ -271,7 +271,7 @@ export default function ExpensesScreen() {
                   }}
                   style={({ pressed }) => [styles.current, pressed && styles.pressed]}
                 >
-                  <Ionicons name="arrow-undo-outline" color={colors.textSecondary} size={16} />
+                  <MaterialCommunityIcons name="undo" color={colors.textSecondary} size={16} />
                   <AppText variant="caption" tone="secondary" style={styles.currentText}>
                     Voltar ao ciclo atual
                   </AppText>
@@ -346,7 +346,7 @@ export default function ExpensesScreen() {
                 {item.name}
               </AppText>
               <AppText variant="label">{formatBRL(item.amountCents)}</AppText>
-              <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+              <MaterialCommunityIcons name="chevron-right" size={16} color={colors.textSecondary} />
             </View>
             <AppText variant="caption" tone="secondary">
               {item.kind === 'investment' ? 'Aporte · ' : ''}

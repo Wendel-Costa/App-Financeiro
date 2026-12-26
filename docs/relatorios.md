@@ -110,55 +110,48 @@ estornos e equivalência com a Home. Uma consulta é testada sob
 `PRAGMA query_only=ON` para comprovar que nenhuma escrita é necessária.
 
 
-## Interface e gráficos — C34
+## Interface e gráficos — C40
 
-A Home abre a rota `/relatorios` pelo botão Relatórios, sem criar uma sexta
-aba. A tela funciona offline e oferece:
+A Home abre a rota `/relatorios` pelo ícone de gráfico. O relatório offline permite
+consultar ciclos com dados ou períodos personalizados inclusivos, usando o
+calendário nativo. A visualização agrupa a evolução por dia, mês ou ciclo.
 
-- seleção do ciclo atual, navegação por ciclos encerrados e retorno ao atual;
-- período personalizado com datas inclusivas no formato AAAA-MM-DD, validação
-  das datas e botão Aplicar período; editar os campos não dispara consultas;
-- agrupamento da evolução por dia, mês civil ou ciclo financeiro;
-- aviso quando o fim pedido ultrapassa hoje e indicação do intervalo efetivamente
-  observado; períodos totalmente futuros não são aceitos;
-- posição de caixa com abertura, fechamento, trecho acompanhado e variação,
-  mantendo valores desconhecidos distintos de zero;
-- composição dos movimentos realizados, consumo por categoria (participação no
-  consumo total) e compras por forma de pagamento (consumo e aportes separados);
-- evolução cronológica de receitas e consumo na mesma escala e gráfico divergente
-  de saldo de fechamento, com negativos à esquerda e positivos à direita de zero;
-- previsão salarial e de fixos em cartão separado apenas no ciclo atual.
+- O cartão verde exibe dinheiro disponível no fim do período acompanhado,
+  salário recebido, outras entradas (se houver), fixos, total gasto e aportes.
+  Resgates aparecem quando existentes; crédito livre é uma posição atual,
+  exibida apenas quando o fim observado é hoje.
+- Total gasto inclui fixos pagos ou pendentes pelo vencimento, gastos comuns
+  fora do crédito e a parte não fixa das faturas quitadas. O valor monetário
+  disponível continua baseado nos movimentos efetivos e reservas aplicáveis;
+  esses dois indicadores respondem a perguntas diferentes.
+- Consumo por categoria e compras por forma de pagamento usam a data da compra.
+  Permitem barras, pizza e colunas; itens de valor zero não aparecem.
+- Evolução: colunas de total gasto por intervalo e linha do dinheiro disponível
+  ao fim de cada intervalo, inclusive zero e déficits. Saldo desconhecido
+  não é inventado. Fixos a vencer no intervalo escolhido entram no total e
+  são identificados abaixo do gráfico, que termina hoje.
+- Sete pontos por página, seleção para conferir data e valor preciso, escala
+  constante ao navegar. A linha reconstrói os saldos dos registros hoje
+  conhecidos; não é uma série de snapshots históricos imutáveis.
 
-Os gráficos são Views nativas. Os centavos permanecem inteiros e a divisão
-fracionária serve apenas à escala visual ou à porcentagem exibida. As escalas
-temporais consideram todo o intervalo, não somente a página exibida. A série
-mostra até sete pontos por página; todas as datas e os valores permanecem
-consultáveis. Pontos desconhecidos não recebem barras de saldo; zero conhecido
-recebe o eixo central e valor monetário explícito. As categorias mostram as cinco
-primeiras inicialmente, com expansão para as demais.
-
-A tela solicita uma reconciliação ao receber foco e no botão de nova tentativa,
-e atualiza após notificações do coordenador. Alterações de filtro apenas consultam
-o repositório; respostas de pedidos anteriores não substituem a seleção atual.
-Se a reconciliação falhar, o relatório pode ser lido com aviso de desatualização.
-Erros de consulta permitem correção de filtro ou nova tentativa.
+Os gráficos usam SVG nativo; centavos permanecem inteiros e somente a geometria
+usa frações. O coordenador mantém a reconciliação periódica, mas não publica
+eventos repetidos sem alterações. A tela preserva a seleção de gráfico durante
+uma atualização real e descarta respostas de consultas antigas.
 
 ### Validação manual no Android
 
-1. Abrir Relatórios pela Home e retornar pelo botão de voltar.
-2. Consultar ciclo atual, anteriores e retornar ao atual; confirmar que a previsão
-   aparece somente no atual.
-3. Selecionar período personalizado, testar datas inválidas/invertidas, um fim
-   futuro e os três agrupamentos. Sem ciclo configurado, usar dias ou meses.
-4. Conferir receitas, consumo, aportes, resgates e quitações com os registros do
-   período, sem duplicar compras de crédito e pagamentos de fatura.
-5. Conferir valores de caixa conhecidos, negativos, zero e ausência de saldo
-   inicial; navegar nas páginas da evolução e expandir categorias.
-6. Registrar ou editar um movimento em outra tela; voltar aos relatórios e
-   verificar que a leitura é atualizada sem duplicar automações.
+1. Abrir Relatórios pela Home e navegar entre ciclos e períodos personalizados.
+2. Alternar entre barras, pizza e colunas nos dois grupos; conferir legendas e
+   paginação, sem meios de pagamento de valor zero.
+3. Conferir fixos pendentes/pagos, faturas, aportes e salário com a Home.
+4. Verificar quedas e aumentos do dinheiro disponível e dias sem movimentação.
+5. Aguardar mais de um minuto com uma visualização selecionada: não deve mudar.
+6. Registrar uma movimentação e voltar ao relatório; o resultado deve refletir
+   os dados atualizados.
 
 ## Navegação a partir do C39
 
-A consulta de vizinhos considera datas de entradas, despesas, aportes, resgates, quitações, abertura e vencimentos de fixos pendentes ou pagos. A navegação pula intervalos sem dados. Os gráficos por ciclo preservam o transporte de saldo, mas omitem trechos sem abertura ou movimento efetivo. Um saldo carregado sozinho não cria um ponto. Os gráficos diários e mensais continuam mostrando os intervalos completos.
+A consulta de vizinhos considera datas de entradas, despesas, aportes, resgates, quitações, abertura e vencimentos de fixos pendentes ou pagos. A navegação pula intervalos sem dados. Os gráficos por ciclo preservam o transporte de saldo, mas omitem trechos sem abertura, compromisso fixo ou movimento efetivo. Um saldo carregado sozinho não cria um ponto. Os gráficos diários e mensais continuam mostrando os intervalos completos.
 
 Gastos considera a lista fora do crédito. Investimentos usa aportes e resgates. Fixos também permite previsão futura com vencimentos, sem gravar pagamentos. As datas completas usam o calendário nativo do Android.

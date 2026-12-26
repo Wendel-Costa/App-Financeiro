@@ -10,9 +10,9 @@ A primeira regra deve ser confirmada explicitamente. O campo começa vazio e ped
 
 ## Salário
 
-`salary_settings` armazena regras versionadas pela data financeira de vigência. A primeira configuração entra em vigor na data local de gravação; mudanças posteriores entram em vigor no dia seguinte. Uma alteração ainda não vigente pode ser substituída, mas regras vigentes e registros anteriores não são reescritos. Valor positivo em centavos seguros, dia inteiro de 1 a 31, geração automática habilitada por sugestão após salvar a primeira configuração. O dia do salário independe do ciclo. O seletor de recebimento permite criar e selecionar uma conta sem sair do formulário. Salve o salário para gravar o vínculo.
+`salary_settings` armazena regras versionadas pela data financeira de vigência. A primeira configuração entra em vigor na data local de gravação; mudanças posteriores entram em vigor no dia seguinte. Uma alteração ainda não vigente pode ser substituída, mas regras vigentes e registros anteriores não são reescritos. Valor positivo em centavos seguros, dia inteiro de 1 a 31, geração automática sempre habilitada (C40). O dia do salário independe do ciclo. O seletor de recebimento permite criar e selecionar uma conta sem sair do formulário. Salve o salário para gravar o vínculo.
 
-O futuro motor de entradas deverá usar a regra vigente na data do evento, impedir duplicidade por competência salarial e não gerar entradas anteriores à primeira configuração. Nenhum salário previsto será contado como saldo. O tratamento de dias inexistentes utiliza o domínio de datas do C07.
+O motor de entradas usa a regra vigente na data do evento, impedir duplicidade por competência salarial e não gerar entradas anteriores à primeira configuração. Nenhum salário previsto será contado como saldo. O tratamento de dias inexistentes utiliza o domínio de datas do C07.
 
 ## Automações
 
@@ -34,3 +34,7 @@ A barra inferior possui altura de conteúdo de 64 unidades lógicas mais a marge
 ## Validação
 
 Os testes unitários verificam valores, vigências e padrões; testes de interface verificam a configuração de ciclo e sua validação; testes com SQLite real verificam a migração, preservação, reabertura e validação de registros. O C12 implementou entradas, saldo inicial e salário automático. O C31 centralizou a reconciliação das automações.
+
+## C40
+
+A geração de salário não é mais uma opção da interface: após configurar o salário e a abertura, o lançamento é automático. Uma regra legada desativada é habilitada a partir da primeira reconciliação, sem fabricar salários dos vencimentos anteriores. O rodapé de Configurações abre o repositório oficial mediante confirmação.

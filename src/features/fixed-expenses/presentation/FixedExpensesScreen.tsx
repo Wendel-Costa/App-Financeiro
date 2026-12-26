@@ -1,7 +1,7 @@
 import { cycleNeighbors } from '../../financial-cycles/infrastructure/cycle-navigation';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { useDatabase } from '../../../core/database/DatabaseProvider';
 import {
@@ -456,7 +456,7 @@ function FixedRow({
         <AppText variant="label" tone={archived ? 'secondary' : 'primary'}>
           {formatBRL(amount)}
         </AppText>
-        <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+        <MaterialCommunityIcons name="chevron-right" size={16} color={colors.textSecondary} />
       </View>
       <AppText variant="caption" tone={overdue ? 'error' : 'secondary'}>
         {detail}

@@ -1,4 +1,4 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { colors, dimensions, radius, spacing } from '../../theme';
@@ -43,7 +43,7 @@ export function SelectMenu({
           style={styles.trigger}
         >
           <AppText style={styles.grow}>{display}</AppText>
-          <Ionicons
+          <MaterialCommunityIcons
             name={expanded ? 'chevron-up' : 'chevron-down'}
             size={18}
             color={colors.textSecondary}
@@ -66,7 +66,7 @@ export function SelectMenu({
               >
                 <AppText style={styles.grow}>{option.name}</AppText>
                 {option.id === value ? (
-                  <Ionicons name="checkmark" size={18} color={colors.accent} />
+                  <MaterialCommunityIcons name="check" size={18} color={colors.accent} />
                 ) : null}
               </Pressable>
             ))}

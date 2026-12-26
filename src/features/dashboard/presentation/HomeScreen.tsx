@@ -1,4 +1,4 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
@@ -117,7 +117,7 @@ export default function HomeScreen() {
           onPress={() => router.push('/configuracoes')}
           style={({ pressed }) => [styles.settings, pressed && styles.pressed]}
         >
-          <Ionicons name="settings-outline" color={colors.accent} size={24} />
+          <MaterialCommunityIcons name="cog-outline" color={colors.accent} size={24} />
         </Pressable>
         <AppText variant="title" style={[styles.name, styles.center]}>
           {APP_INFO.name}
@@ -130,7 +130,7 @@ export default function HomeScreen() {
           onPress={() => router.push('/relatorios')}
           style={({ pressed }) => [styles.settings, pressed && styles.pressed]}
         >
-          <Ionicons name="bar-chart-outline" color={colors.accent} size={24} />
+          <MaterialCommunityIcons name="chart-bar" color={colors.accent} size={24} />
         </Pressable>
       </View>
       <View style={styles.header}>

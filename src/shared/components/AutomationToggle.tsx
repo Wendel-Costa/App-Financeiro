@@ -1,13 +1,11 @@
 import { useState } from 'react';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { colors, spacing, dimensions } from '../../theme';
 import { AppText } from './AppText';
 const tips = {
   'Registro automático':
     'Registra este gasto no vencimento. Se estiver desligado, use Pagar na lista. No crédito, lança a compra na fatura e a quitação segue a opção de faturas. A reserva só separa dinheiro para fixos fora do crédito.',
-  'Geração automática do salário':
-    'Após configurar o saldo inicial, registra o salário no dia de recebimento. Desligada, você registra a entrada. Não altera reservas nem pagamentos.',
   'Pagamento automático de faturas':
     'Registra a quitação integral de faturas vencidas de todos os cartões, inclusive atrasadas. Desligada, você registra a quitação manualmente. Uma compra fixa no crédito entra na fatura e só sai do caixa na quitação.',
   'Considerar gastos fixos na virada do ciclo':
@@ -36,7 +34,7 @@ export function Toggle({
           onPress={() => setInfo(!info)}
           style={{ minHeight: 48, minWidth: 48, alignItems: 'center', justifyContent: 'center' }}
         >
-          <Ionicons name="information-circle-outline" color={colors.accent} size={22} />
+          <MaterialCommunityIcons name="information-outline" color={colors.accent} size={22} />
         </Pressable>
         <Switch
           accessibilityLabel={label}

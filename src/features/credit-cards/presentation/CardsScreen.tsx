@@ -1,4 +1,4 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
@@ -83,7 +83,11 @@ export default function CardsScreen() {
           style={({ pressed }) => [styles.row, styles.touch, pressed && styles.pressed]}
         >
           <View style={[styles.icon, { borderColor: card.color ?? colors.border }]}>
-            <Ionicons name="card-outline" size={21} color={colors.textSecondary} />
+            <MaterialCommunityIcons
+              name="credit-card-outline"
+              size={21}
+              color={colors.textSecondary}
+            />
           </View>
           <View style={styles.grow}>
             <AppText variant="label">{card.name}</AppText>
@@ -91,7 +95,7 @@ export default function CardsScreen() {
               {accountName(card.accountId)}
             </AppText>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+          <MaterialCommunityIcons name="chevron-right" size={18} color={colors.textSecondary} />
         </Pressable>
         <View style={styles.row}>
           <View style={styles.grow}>

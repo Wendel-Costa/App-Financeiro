@@ -1,3 +1,12 @@
+import {
+  readSpending,
+  spendingTotals,
+  readReserves,
+  availableOn,
+} from '../../../core/money/spending';
+import { sumCents } from '../../../core/money/money';
+import { readCreditLimits } from '../../credit-cards/infrastructure/credit-limit-repository';
+import { readCards } from '../../credit-cards/infrastructure/credit-card-repository';
 import type { DatabaseReader, DatabaseSession } from '../../../core/database/database';
 import { parseFinancialDate } from '../../../core/dates/dates';
 import { readCashActivity } from '../../../core/money/cash-position';
@@ -53,10 +62,43 @@ async function readReport(
       fixed: summarizeOccurrences(await readCycleOccurrences(db, cycle.start), period.today),
     };
   }
+
+  // Include already materialized commitments within the chosen interval, even before their due date.
+  const spendingThrough = period.requestedThrough;
+  const events = await readSpending(db, period.from, spendingThrough);
+  const spending = spendingTotals(events, period.from, spendingThrough);
+  const summary = summarizeReport(period, buckets, activity, (from, through) =>
+    events.some((e) => e.fixed === 1 && e.day >= from && e.day <= through),
+  );
+  const reserveStart = rules.length ? resolveFinancialCycle(period.from, rules).start : period.from;
+  const reserves = await readReserves(db, reserveStart, period.through);
+  const availableCents = availableOn(summary.cash.closingCents, period.through, rules, reserves);
+  const activeCards = new Set((await readCards(db, false)).map((card) => card.id));
+  const creditFreeCents =
+    period.through === period.today
+      ? sumCents(
+          (await readCreditLimits(db, null, period.today))
+            .filter((l) => activeCards.has(l.cardId))
+            .map((l) => l.availableCents),
+        )
+      : null;
+  const series = summary.series.map((point) => ({
+    ...point,
+    ...spendingTotals(events, point.from, point.through),
+    availableCents: availableOn(point.cash.closingCents, point.through, rules, reserves),
+  }));
+  // Keep buckets with fixed commitments even if no actual cash movement occurred.
   return {
+    spending,
+    availableCents,
+    creditFreeCents,
+    upcomingFixedCents:
+      spendingTotals(events, period.through, spendingThrough).fixedCents -
+      spendingTotals(events, period.through, period.through).fixedCents,
     period,
     grouping,
-    ...summarizeReport(period, buckets, activity),
+    ...summary,
+    series,
     categories,
     paymentMethods,
     forecast,
@@ -100,7 +142,7 @@ export class FinancialReportRepository {
   ): Promise<FinancialReport> {
     return this.session.read(async (db) => {
       const period = reportPeriod(from, through, today);
-      const rules = grouping === 'cycle' ? await readRules(db) : [];
+      const rules = await readRules(db);
       return readReport(db, period, grouping, rules);
     });
   }

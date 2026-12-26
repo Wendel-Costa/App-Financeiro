@@ -1,4 +1,4 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Pressable, View } from 'react-native';
 import { formatDateBR, getDateParts, isFinancialDate, todayLocal } from '../../core/dates/dates';
 import { colors, dimensions, radius, spacing } from '../../theme';
@@ -49,7 +49,7 @@ export function NativeDateField({
           backgroundColor: pressed ? colors.secondary : colors.surface,
         })}
       >
-        <Ionicons
+        <MaterialCommunityIcons
           name="calendar-outline"
           size={20}
           color={disabled ? colors.textSecondary : colors.accent}

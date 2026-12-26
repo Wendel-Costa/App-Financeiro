@@ -1,4 +1,4 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { AppText } from '../../../shared/components';
@@ -336,7 +336,7 @@ export function TemplateEditorFields({
         onPress={() => onChange({ favorite: !draft.favorite })}
         style={({ pressed }) => [styles.favorite, pressed && styles.pressed]}
       >
-        <Ionicons
+        <MaterialCommunityIcons
           name={draft.favorite ? 'star' : 'star-outline'}
           size={18}
           color={colors.textSecondary}

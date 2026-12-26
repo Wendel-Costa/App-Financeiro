@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import { colors, dimensions, radius, spacing } from '../../theme';
 import { AppButton } from './AppButton';
@@ -17,7 +17,7 @@ type Repository = {
   setArchived(id: string, archived: boolean): Promise<RecordItem>;
 };
 type Props = { repository: Repository; kind: 'categoria' | 'conta' };
-type ActionIcon = 'pencil-outline' | 'archive-outline' | 'refresh-outline';
+type ActionIcon = 'pencil-outline' | 'archive-outline' | 'refresh';
 
 function IconAction({
   label,
@@ -43,7 +43,7 @@ function IconAction({
         disabled && styles.disabled,
       ]}
     >
-      <Ionicons name={icon} size={21} color={colors.textSecondary} />
+      <MaterialCommunityIcons name={icon} size={21} color={colors.textSecondary} />
     </Pressable>
   );
 }
@@ -225,7 +225,7 @@ export function NamedRecordsScreen({ repository, kind }: Props) {
                         />
                         <IconAction
                           label={`${archived ? 'Reativar' : 'Arquivar'} ${item.name}`}
-                          icon={archived ? 'refresh-outline' : 'archive-outline'}
+                          icon={archived ? 'refresh' : 'archive-outline'}
                           disabled={busy || form !== null}
                           onPress={() => {
                             void mutate(

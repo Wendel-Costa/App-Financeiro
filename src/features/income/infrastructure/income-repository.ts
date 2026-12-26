@@ -180,6 +180,24 @@ export class IncomeRepository {
 /** Transaction-scoped implementation shared with the central automation service. */
 export async function reconcileSalaryEntries(db: TransactionConnection, today: string) {
   parseFinancialDate(today);
+  // Enable an old manual rule from today onward, preserving its past and any
+  // already occupied or cancelled salary months.
+  const previous = await readSalaryRules(db);
+  const active = [...previous].reverse().find((rule) => rule.effectiveFrom <= today);
+  if (active && !active.autoGenerate) {
+    await db.runAsync(
+      `INSERT INTO salary_settings(effective_from,amount_cents,receipt_day,auto_generate,account_id) VALUES(?,?,?,1,?)
+    ON CONFLICT(effective_from) DO UPDATE SET auto_generate=1`,
+      today,
+      active.amountCents,
+      active.receiptDay,
+      active.accountId ?? null,
+    );
+  }
+  await db.runAsync(
+    'UPDATE salary_settings SET auto_generate=1 WHERE effective_from>? AND auto_generate=0',
+    today,
+  );
   const initial = await opening(db);
   if (!initial) return 0;
   const rules = await readSalaryRules(db);

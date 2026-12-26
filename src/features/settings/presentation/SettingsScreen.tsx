@@ -1,9 +1,17 @@
 import { Toggle } from '../../../shared/components/AutomationToggle';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Linking,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
 
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useDiscardGuard } from '../../../shared/hooks/useDiscardGuard';
 import { CompactAction } from '../../../shared/components/CompactAction';
 import { Choice } from '../../expenses/presentation/ExpenseForm';
@@ -78,7 +86,6 @@ export default function SettingsScreen() {
   const [cycleDay, setCycleDay] = useState('');
   const [salaryAmount, setSalaryAmount] = useState('');
   const [salaryDay, setSalaryDay] = useState('20');
-  const [salaryAuto, setSalaryAuto] = useState(true);
   const [automations, setAutomations] = useState<AutomationPreferences>(DEFAULT_AUTOMATIONS);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -118,7 +125,6 @@ export default function SettingsScreen() {
         setCycleDay(cycle ? String(cycle.startDay) : '');
         setSalaryAmount(salary ? formatBRL(salary.amountCents).replace('R$ ', '') : '');
         setSalaryDay(String(salary?.receiptDay ?? 20));
-        setSalaryAuto(salary?.autoGenerate ?? true);
         setSalaryAccount(salary?.accountId ?? null);
         setAutomations(data.automations);
       })
@@ -182,7 +188,7 @@ export default function SettingsScreen() {
   function saveSalary() {
     try {
       const input = {
-        ...parseSalaryInput(salaryAmount, salaryDay, salaryAuto),
+        ...parseSalaryInput(salaryAmount, salaryDay, true),
         ...(salaryAccount ? { accountId: salaryAccount } : {}),
       };
       void save(
@@ -219,15 +225,13 @@ export default function SettingsScreen() {
     salaryAmount.trim() !==
       (latestSalary ? formatBRL(latestSalary.amountCents).replace('R$ ', '') : '') ||
     salaryDay.trim() !== String(latestSalary?.receiptDay ?? 20) ||
-    salaryAuto !== (latestSalary?.autoGenerate ?? true) ||
     salaryAccount !== (latestSalary?.accountId ?? null);
   if (latestSalary) {
     try {
-      const input = parseSalaryInput(salaryAmount, salaryDay, salaryAuto);
+      const input = parseSalaryInput(salaryAmount, salaryDay, true);
       salaryChanged =
         input.amountCents !== latestSalary.amountCents ||
         input.receiptDay !== latestSalary.receiptDay ||
-        input.autoGenerate !== latestSalary.autoGenerate ||
         salaryAccount !== (latestSalary.accountId ?? null);
     } catch {
       /* Invalid edits remain visible for validation on save. */
@@ -248,7 +252,6 @@ export default function SettingsScreen() {
     setCycleDay(lastCycle ? String(lastCycle.startDay) : '');
     setSalaryAmount(latestSalary ? formatBRL(latestSalary.amountCents).replace('R$ ', '') : '');
     setSalaryDay(String(latestSalary?.receiptDay ?? 20));
-    setSalaryAuto(latestSalary?.autoGenerate ?? true);
     setChoiceKey((k) => k + 1);
     setPendingAccount(false);
     setSalaryAccount(latestSalary?.accountId ?? null);
@@ -335,12 +338,6 @@ export default function SettingsScreen() {
               label="Dia de recebimento"
               value={salaryDay}
               onChangeText={setSalaryDay}
-              disabled={busy}
-            />
-            <Toggle
-              label="Geração automática do salário"
-              value={salaryAuto}
-              onChange={setSalaryAuto}
               disabled={busy}
             />
             <Choice
@@ -459,9 +456,9 @@ export default function SettingsScreen() {
           onPress={() => router.push('/entradas')}
           style={styles.link}
         >
-          <Ionicons name="wallet-outline" size={20} color={colors.accent} />
+          <MaterialCommunityIcons name="wallet-outline" size={20} color={colors.accent} />
           <AppText style={styles.toggleLabel}>Entradas de dinheiro</AppText>
-          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+          <MaterialCommunityIcons name="chevron-right" size={18} color={colors.textSecondary} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -469,9 +466,9 @@ export default function SettingsScreen() {
           onPress={() => router.push('/categorias')}
           style={styles.link}
         >
-          <Ionicons name="pricetags-outline" size={20} color={colors.accent} />
+          <MaterialCommunityIcons name="tag-multiple-outline" size={20} color={colors.accent} />
           <AppText style={styles.toggleLabel}>Gerenciar categorias</AppText>
-          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+          <MaterialCommunityIcons name="chevron-right" size={18} color={colors.textSecondary} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -479,9 +476,9 @@ export default function SettingsScreen() {
           onPress={() => router.push('/contas')}
           style={styles.link}
         >
-          <Ionicons name="business-outline" size={20} color={colors.accent} />
+          <MaterialCommunityIcons name="office-building-outline" size={20} color={colors.accent} />
           <AppText style={styles.toggleLabel}>Contas e bancos</AppText>
-          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+          <MaterialCommunityIcons name="chevron-right" size={18} color={colors.textSecondary} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -489,9 +486,9 @@ export default function SettingsScreen() {
           onPress={() => router.push('/cartoes')}
           style={styles.link}
         >
-          <Ionicons name="card-outline" size={20} color={colors.accent} />
+          <MaterialCommunityIcons name="credit-card-outline" size={20} color={colors.accent} />
           <AppText style={styles.toggleLabel}>Cartões de crédito</AppText>
-          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+          <MaterialCommunityIcons name="chevron-right" size={18} color={colors.textSecondary} />
         </Pressable>
       </AppCard>
       <AppCard style={styles.card}>
@@ -504,9 +501,9 @@ export default function SettingsScreen() {
           onPress={() => router.push('/backup')}
           style={styles.link}
         >
-          <Ionicons name="cloud-upload-outline" size={20} color={colors.accent} />
+          <MaterialCommunityIcons name="cloud-upload-outline" size={20} color={colors.accent} />
           <AppText style={styles.toggleLabel}>Exportar backup TXT</AppText>
-          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+          <MaterialCommunityIcons name="chevron-right" size={18} color={colors.textSecondary} />
         </Pressable>
 
         <Pressable
@@ -517,9 +514,9 @@ export default function SettingsScreen() {
           onPress={() => router.push('/restaurar-backup')}
           style={styles.link}
         >
-          <Ionicons name="refresh-circle-outline" size={20} color={colors.accent} />
+          <MaterialCommunityIcons name="restore" size={20} color={colors.accent} />
           <AppText style={styles.toggleLabel}>Restaurar backup TXT</AppText>
-          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+          <MaterialCommunityIcons name="chevron-right" size={18} color={colors.textSecondary} />
         </Pressable>
         {dirty ? (
           <AppText variant="caption" tone="secondary">
@@ -537,14 +534,35 @@ export default function SettingsScreen() {
         <AppText variant="title">{APP_INFO.name}</AppText>
         <AppText tone="secondary">Versão {APP_INFO.version}</AppText>
       </AppCard>
-      <View style={styles.footer}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Abrir repositório do Financeiro"
+        style={({ pressed }) => [styles.footer, pressed && { opacity: 0.7 }]}
+        onPress={() =>
+          Alert.alert(
+            'Abrir repositório',
+            'Você será redirecionado ao GitHub do Financeiro. Deseja continuar?',
+            [
+              { text: 'Cancelar', style: 'cancel' },
+              {
+                text: 'Abrir GitHub',
+                onPress: () => {
+                  void Linking.openURL('https://github.com/Wendel-Costa/App-Financeiro').catch(() =>
+                    Alert.alert('Não foi possível abrir o GitHub', 'Tente novamente.'),
+                  );
+                },
+              },
+            ],
+          )
+        }
+      >
         <AppText variant="caption" tone="secondary">
           {APP_INFO.name} © {APP_INFO.copyrightYear}
         </AppText>
         <AppText variant="caption" tone="secondary">
           Feito por {APP_INFO.developer}
         </AppText>
-      </View>
+      </Pressable>
     </ScreenContainer>
   );
 }

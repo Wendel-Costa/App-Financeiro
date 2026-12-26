@@ -124,6 +124,7 @@ export function summarizeReport(
   period: ReportPeriod,
   buckets: ReturnType<typeof reportBuckets>,
   activity: { movements: readonly FinancialMovement[]; cash: CashDetails },
+  hasCommitment: (from: string, through: string) => boolean = () => false,
 ) {
   const { movements, cash } = activity;
   if (!cash.carryover) throw new Error('Posição de caixa indisponível para o período.');
@@ -161,7 +162,13 @@ export function summarizeReport(
       tracked.outflowsCents,
     );
     previous = position.closingCashCents;
-    if (bucket.cycle && !list.length && source.kind !== 'opening') return [];
+    if (
+      bucket.cycle &&
+      !list.length &&
+      source.kind !== 'opening' &&
+      !hasCommitment(bucket.from, bucket.through)
+    )
+      return [];
     return [{ ...bucket, flows, cash: toReportCash(bucket, opening, position) }];
   });
   if (cursor !== rows.length || previous !== cash.carryover.closingCashCents)

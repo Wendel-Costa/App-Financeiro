@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { formatDateBR } from '../../../core/dates/dates';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { cycleSpending } from '../../../core/money/financial-movements';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { formatBRL } from '../../../core/money/money';
 import { AppCard, AppText } from '../../../shared/components';
 import { CompactAction } from '../../../shared/components/CompactAction';
@@ -18,13 +17,13 @@ function MoneyRow({
   amount,
   icon,
 }: {
-  icon?: keyof typeof Ionicons.glyphMap;
+  icon?: keyof typeof MaterialCommunityIcons.glyphMap;
   label: string;
   amount: number | null;
 }) {
   return (
     <View accessible accessibilityLabel={label + ', ' + displayMoney(amount)} style={styles.line}>
-      {icon ? <Ionicons name={icon} size={18} color={colors.accent} /> : null}
+      {icon ? <MaterialCommunityIcons name={icon} size={18} color={colors.accent} /> : null}
       <AppText variant="caption" tone="secondary" style={styles.grow}>
         {label}
       </AppText>
@@ -87,16 +86,12 @@ export function PositionCard({ data, busy, onIncome }: Pick<Props, 'data' | 'bus
       <MoneyRow
         icon="arrow-up-circle-outline"
         label="Total gasto"
-        amount={cycleSpending(data.flows)}
+        amount={data.spending.totalSpentCents}
       />
-      <MoneyRow
-        icon="trending-up-outline"
-        label="Total investido"
-        amount={data.flows.contributionCents}
-      />
+      <MoneyRow icon="trending-up" label="Total investido" amount={data.flows.contributionCents} />
       {current ? (
         <MoneyRow
-          icon="card-outline"
+          icon="credit-card-outline"
           label="Crédito livre"
           amount={current.credit.availableCents}
         />

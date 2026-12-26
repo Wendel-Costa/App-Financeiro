@@ -40,8 +40,7 @@ reconcilia os vencimentos elegíveis na abertura, retorno ao aplicativo e
 periodicamente em primeiro plano (até um minuto), e ao consultar entradas.
 Não executa em segundo plano com aplicativo fechado nem acessa bancos. A data
 programada representa um lançamento contábil presumido, não uma confirmação
-bancária: se não houver recebimento, corrija/exclua a entrada ou desative a
-regra. Uma conta arquivada continua associada às regras já salvas e ao histórico.
+bancária: se não houver recebimento, corrija/exclua a entrada. Desde o C40 a opção de desativar a geração foi removida; regras legadas desativadas são habilitadas a partir da primeira reconciliação sem preencher vencimentos anteriores. Uma conta arquivada continua associada às regras já salvas e ao histórico.
 Novas seleções manuais exigem conta ativa. Desde o C31 a automação utiliza o [coordenador central](automacoes-financeiras.md).
 Falhas ao reconciliar são mostradas ao abrir a tela de entradas.
 
