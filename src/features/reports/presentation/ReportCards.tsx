@@ -72,8 +72,6 @@ type Datum = {
   id: string;
   name: string;
   amount: number;
-  consumption?: number;
-  contribution?: number;
 };
 const modes = [
   { id: 'bars', label: 'Barras', icon: 'chart-bar' },
@@ -246,6 +244,7 @@ function Plot({
             .map((seg, i) => (
               <Polyline
                 key={i}
+                testID="saldo-linha"
                 points={seg.join(' ')}
                 fill="none"
                 stroke={colors.accent}
@@ -253,17 +252,41 @@ function Plot({
                 strokeLinejoin="round"
               />
             ))}
-          {data.map((d, i) =>
-            d.value === null ? null : (
-              <Circle
-                key={d.id}
-                cx={x(i)}
-                cy={y(d.value)}
-                r={3}
-                fill={d.value < 0 ? colors.error : colors.accent}
-              />
-            ),
-          )}
+          {data.map((d, i) => {
+            if (d.value === null) return null;
+            // A line needs two consecutive measured values. A singleton
+            // (including the last page or a gap) is drawn from the zero axis.
+            const isolated = data[i - 1]?.value == null && data[i + 1]?.value == null;
+            const fill = d.value < 0 ? colors.error : colors.accent;
+            if (isolated) {
+              if (d.value === 0)
+                return (
+                  <Line
+                    key={d.id}
+                    testID={`saldo-isolado-zero-${d.id}`}
+                    x1={x(i) - bw / 2}
+                    x2={x(i) + bw / 2}
+                    y1={y(0)}
+                    y2={y(0)}
+                    stroke={fill}
+                    strokeWidth={2}
+                  />
+                );
+              return (
+                <Rect
+                  key={d.id}
+                  testID={`saldo-isolado-coluna-${d.id}`}
+                  x={x(i) - bw / 2}
+                  y={Math.min(y(0), y(d.value))}
+                  width={bw}
+                  height={Math.abs(y(0) - y(d.value))}
+                  fill={fill}
+                  rx={3}
+                />
+              );
+            }
+            return <Circle key={d.id} cx={x(i)} cy={y(d.value)} r={3} fill={fill} />;
+          })}
         </>
       )}
       {data.map((d, i) => (
@@ -356,8 +379,6 @@ function Distribution({
               ) : null}
               <AppText tone="secondary" variant="caption">
                 {consumptionShare(item.amount, total)}
-                {item.consumption ? ' · Consumo ' + money(item.consumption) : ''}
-                {item.contribution ? ' · Aportes ' + money(item.contribution) : ''}
               </AppText>
             </View>
           ))}
@@ -394,8 +415,6 @@ export function PaymentChart({ report }: { report: FinancialReport }) {
       id: p.method,
       name: PAYMENT_LABELS[p.method],
       amount: sumCents([p.consumptionCents, p.contributionCents]),
-      consumption: p.consumptionCents,
-      contribution: p.contributionCents,
     }))
     .filter((p) => p.amount > 0);
   return (
@@ -482,7 +501,7 @@ export function SeriesChart({ report }: { report: FinancialReport }) {
             data={data.map((p, i) => ({ ...p, value: points[i]?.availableCents ?? null }))}
             scale={Math.max(0, ...series.map((p) => p.availableCents ?? 0))}
             minScale={Math.min(0, ...series.map((p) => p.availableCents ?? 0))}
-            label="Evolução do dinheiro disponível em linha"
+            label="Evolução do dinheiro disponível"
           />
           <View style={styles.options}>
             {points.map((p) => (

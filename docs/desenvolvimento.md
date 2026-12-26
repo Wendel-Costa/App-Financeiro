@@ -231,3 +231,35 @@ Os testes deverão utilizar exclusivamente dados sintéticos.
 A sequência de commits poderá ser refinada quando necessário,
 desde que sejam preservados os requisitos funcionais,
 a integridade dos dados e a qualidade da implementação.
+
+
+## 11. Integração contínua — C41
+
+O GitHub Actions utiliza o arquivo `.github/workflows/ci.yml`. O job
+**Qualidade e testes** roda em Ubuntu 24.04, com limite de 20 minutos,
+nas seguintes situações:
+
+- Push para a branch `main`.
+- Pull request destinado à branch `main`.
+- Execução manual em Actions → Integração contínua → Run workflow.
+
+O Node segue a versão exata de `.nvmrc`. O cache usa o arquivo
+`package-lock.json` e armazena dependências baixadas pelo npm, não
+`node_modules`. A instalação executa `npm ci`, sem alterar o lockfile.
+
+A sequência de verificações é `npm run check` (Prettier, ESLint sem warnings,
+TypeScript, Jest e integração SQLite), `npm run test:coverage -- --runInBand`,
+`npx expo install --check` e `npx expo-doctor@latest`. A cobertura é
+informativa; a meta definida neste documento ainda não é um bloqueio
+automático. Falhas retornam status de erro, sem formatação automática ou
+desativação de verificações.
+
+O workflow tem permissão somente de leitura do código, não mantém a credencial
+Git após checkout e cancela execuções obsoletas da mesma referência.
+Não cria releases, não usa dados pessoais e não executa builds assinados.
+
+Após aplicar e validar o commit localmente, faça push e acompanhe o resultado
+na aba **Actions** do repositório. Se falhar, abra o job e a etapa indicada,
+corrija a causa e faça nova validação. O GitHub poderá exigir que Actions
+esteja habilitado nas configurações do repositório. Não se considera o
+workflow aprovado sem observar uma execução real no GitHub.

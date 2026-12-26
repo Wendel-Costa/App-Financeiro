@@ -1,0 +1,56 @@
+name: Integração contínua
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualidade:
+    name: Qualidade e testes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Conferir versões
+        run: |
+          node --version
+          npm --version
+
+      - name: Instalar dependências travadas
+        run: npm ci
+
+      - name: Formatação, lint, TypeScript, Jest e SQLite
+        run: npm run check
+
+      - name: Cobertura Jest
+        run: npm run test:coverage -- --runInBand
+
+      - name: Conferir dependências Expo
+        run: npx expo install --check
+
+      - name: Diagnóstico Expo
+        run: npx expo-doctor@latest

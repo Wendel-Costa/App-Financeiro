@@ -155,3 +155,19 @@ uma atualização real e descarta respostas de consultas antigas.
 A consulta de vizinhos considera datas de entradas, despesas, aportes, resgates, quitações, abertura e vencimentos de fixos pendentes ou pagos. A navegação pula intervalos sem dados. Os gráficos por ciclo preservam o transporte de saldo, mas omitem trechos sem abertura, compromisso fixo ou movimento efetivo. Um saldo carregado sozinho não cria um ponto. Os gráficos diários e mensais continuam mostrando os intervalos completos.
 
 Gastos considera a lista fora do crédito. Investimentos usa aportes e resgates. Fixos também permite previsão futura com vencimentos, sem gravar pagamentos. As datas completas usam o calendário nativo do Android.
+
+
+## Ajustes C41
+
+Compras por forma de pagamento mostra apenas o valor consolidado (consumo +
+aportes) e sua participação no total; o detalhamento por tipo continua nos
+dados, mas não ocupa espaço na legenda de nenhum dos três modos.
+
+A evolução do dinheiro disponível mantém linhas entre valores consecutivos
+conhecidos. Se houver apenas um valor na página ou uma medida isolada entre
+valores desconhecidos, apresenta uma coluna a partir do eixo zero, acima dele
+para saldo positivo e abaixo para déficit. Zero conhecido recebe um marcador
+horizontal no eixo; saldo desconhecido não recebe coluna nem ligação.
+A escala continua comum a todas as páginas. Nenhum ponto ou data futura é
+fabricado para desenhar uma linha. Os testes incluem os quatro estados de um
+saldo isolado e uma série com paginação.

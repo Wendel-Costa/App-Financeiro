@@ -2786,7 +2786,67 @@ describe('Relatórios financeiros — C34', () => {
     expect(screen.getByLabelText('Gráfico de colunas de pagamentos')).toBeOnTheScreen();
     expect(screen.queryByText('Dinheiro')).toBeNull();
     expect(screen.getByLabelText('Evolução do total gasto em colunas')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Evolução do dinheiro disponível em linha')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Evolução do dinheiro disponível')).toBeOnTheScreen();
+  });
+
+  it('C41 combina consumo e aportes sem detalhamento na legenda dos três modos', async () => {
+    const data = reportFixture('day');
+    data.paymentMethods = PAYMENT_METHODS.map((method) => ({
+      method,
+      consumptionCents: method === 'pix' ? 6000 : 0,
+      contributionCents: method === 'pix' ? 2000 : 0,
+    }));
+    jest.spyOn(FinancialReportRepository.prototype, 'forCycle').mockResolvedValue(data);
+    await renderRouter(routes, { initialUrl: '/relatorios' });
+    await screen.findByText('Compras por forma de pagamento');
+    for (const mode of ['Barras', 'Pizza', 'Colunas']) {
+      await fireEvent.press(screen.getByRole('button', { name: mode + ' de pagamentos' }));
+      expect(screen.getByText(formatBRL(8000))).toBeOnTheScreen();
+      expect(screen.queryByText(/· Consumo|· Aportes/)).toBeNull();
+      expect(screen.queryByText('Dinheiro')).toBeNull();
+    }
+  });
+
+  it.each([50000, -50000, 0, null])(
+    'C41 representa um único saldo conhecido por coluna ou zero, sem inventar saldo (%s)',
+    async (value) => {
+      const data = reportFixture('day', null, REPORT_TODAY, REPORT_TODAY);
+      data.series = data.series.map((p) => ({ ...p, availableCents: value }));
+      data.availableCents = value;
+      jest.spyOn(FinancialReportRepository.prototype, 'forCycle').mockResolvedValue(data);
+      await renderRouter(routes, { initialUrl: '/relatorios' });
+      await screen.findByLabelText('Evolução do dinheiro disponível');
+      const column = screen.queryByTestId('saldo-isolado-coluna-' + REPORT_TODAY);
+      const zero = screen.queryByTestId('saldo-isolado-zero-' + REPORT_TODAY);
+      if (value === null) {
+        expect(column).toBeNull();
+        expect(zero).toBeNull();
+        expect(screen.getAllByText('Não informado').length).toBeGreaterThan(0);
+      } else if (value === 0) {
+        expect(column).toBeNull();
+        expect(zero).toBeOnTheScreen();
+      } else {
+        expect(column).toBeOnTheScreen();
+        expect(zero).toBeNull();
+      }
+      expect(screen.queryByTestId('saldo-linha')).toBeNull();
+    },
+  );
+
+  it('C41 mantém linha nos dias consecutivos e coluna no último dia isolado da paginação', async () => {
+    const data = reportFixture('day');
+    data.series = data.series.slice(0, 8).map((p, i) => ({
+      ...p,
+      availableCents: 50000 - i * 1000,
+    }));
+    jest.spyOn(FinancialReportRepository.prototype, 'forCycle').mockResolvedValue(data);
+    await renderRouter(routes, { initialUrl: '/relatorios' });
+    await screen.findByLabelText('Evolução do dinheiro disponível');
+    expect(screen.getByTestId('saldo-linha')).toBeOnTheScreen();
+    expect(screen.queryByTestId('saldo-isolado-coluna-2027-02-01')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Próximos pontos' }));
+    expect(screen.queryByTestId('saldo-linha')).toBeNull();
+    expect(screen.getByTestId('saldo-isolado-coluna-2027-02-08')).toBeOnTheScreen();
   });
 
   it('navega ciclos anteriores e próximos sem consultar ciclo futuro', async () => {

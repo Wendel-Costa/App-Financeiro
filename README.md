@@ -250,6 +250,20 @@ O relatório HTML é gerado no diretório coverage/lcov-report/.
 Os testes serão expandidos progressivamente para contemplar
 as regras financeiras, a persistência e os fluxos integrados.
 
+## Integração contínua (C41)
+
+O fluxo `.github/workflows/ci.yml` executa as verificações em cada push para
+`main`, pull request destinado a `main` e execução manual em **Actions**.
+Usa a versão Node de `.nvmrc`, instalação reproduzível por `npm ci`,
+cache do npm e os mesmos comandos de qualidade do desenvolvimento local.
+
+O fluxo executa formatação (somente conferência), lint, TypeScript, testes Jest
+e SQLite, cobertura e diagnósticos Expo. Uma falha interrompe a execução.
+Nenhum segredo, banco pessoal ou credencial de assinatura é necessário.
+O relatório verde não substitui a validação no Android físico nem gera APK.
+
+Consulte [o guia de desenvolvimento](docs/desenvolvimento.md#11-integração-contínua--c41).
+
 ## Compatibilidade das dependências
 
 Verificar as dependências do Expo:
