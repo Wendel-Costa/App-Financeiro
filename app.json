@@ -6,7 +6,9 @@
     "scheme": "financeiro",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "platforms": ["android"],
+    "platforms": [
+      "android"
+    ],
     "icon": "./assets/icon.png",
     "android": {
       "package": "com.wendelcosta.financeiro",
@@ -36,6 +38,17 @@
     ],
     "updates": {
       "enabled": false
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "a332732e-e9ff-407a-8cf7-ef59d88990bb"
+      }
+    },
+    "owner": "wendeldavi"
   }
 }
